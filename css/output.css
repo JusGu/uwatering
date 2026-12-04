@@ -1150,3 +1150,17 @@ video {
     width: 40%;
   }
 }
+
+/* QA polish 2026-12-04: visible keyboard focus for links and inputs.
+   #294B63 is the site's own highlight navy (used by the ring chart);
+   on the mustard-100 page background its contrast is about 9:1. */
+:focus-visible {
+  outline: 2px solid #294B63;
+  outline-offset: 1px;
+}
+
+/* QA polish 2026-12-04: height utility for the taller mobile chart
+   container (same generated form as the existing .h-[12rem] rule). */
+.h-\[18rem\] {
+  height: 18rem;
+}
