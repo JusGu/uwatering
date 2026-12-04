@@ -731,6 +731,13 @@
             class="col-span-5 sm:col-span-2 text-left font-latinRomanDunhillOblique text-burgundy-500 text-lg italic">URL</span>
         </div>
         <div class="w-full flex-flex-col space-y-1 text-sm sm:text-base mb-24 sm:mb-0" id="webring-list">
+          <noscript>
+            <p class="font-latinRoman">This webring list is rendered with JavaScript, so it is hidden with
+              JavaScript turned off. The full member list lives in
+              <a class="text-mustard-500 underline"
+                href="https://github.com/JusGu/uwatering/blob/main/index.html">the webring source on GitHub</a>.
+            </p>
+          </noscript>
         </div>
       </div>
     </div>
@@ -746,7 +753,7 @@
     <footer x-data="{ open: true }"
       class="fixed bottom-0 left-0 w-full sm:hidden bg-white border-t border-black-800 pt-4 pb-3 px-2">
       <div @click="open = ! open" class="flex justify-between">
-        <button class="font-latinMonoRegular text-b202020lack-900 flex space-x-2 items-center">
+        <button class="font-latinMonoRegular text-black-900 flex space-x-2 items-center">
           <img src="webAssets/icons/expand.svg" alt="Expand info symbol" />
           <span x-text="open ? 'CLOSE' : 'MORE INFO'"></span>
         </button>
@@ -766,7 +773,7 @@
           <a class="text-mustard-500 underline" href="https://github.com/JusGu/uwatering">open PRs</a>).
         </p>
         <div id="webring-chart-mobile" class="w-full border border-black-900 mt-4">
-          <div id="chart-container-mobile" class="h-[12rem]"></div>
+          <div id="chart-container-mobile" class="h-[18rem]"></div>
         </div>
       </div>
 
