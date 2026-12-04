@@ -97,11 +97,14 @@ let navigateWebring = () => {
   // https://cs.uwatering.com/#your-site-here?nav=next OR
   // https://cs.uwatering.com/#your-site-here?nav=prev
   const fragment = window.location.hash.slice(1); // #your-site-here?nav=
-  if (!fragment.includes("?")) return;
+  // member urls can contain their own query string (e.g. pauligwe.com/?about=true),
+  // so split on the ?nav= marker itself instead of the first "?"
+  const navMarker = "?nav=";
+  const navStart = fragment.lastIndexOf(navMarker);
+  if (navStart === -1) return;
 
-  const [currentSite, query] = fragment.split("?");
-  const params = new URLSearchParams(query);
-  const nav = params.get("nav");
+  const currentSite = fragment.slice(0, navStart);
+  const nav = fragment.slice(navStart + navMarker.length).split("&")[0];
   const navTrimmed = nav ? nav.replace(/\/+$/, "").trim() : "";
   if (!nav || !["next", "prev"].includes(navTrimmed)) return;
 
@@ -149,9 +152,14 @@ document.addEventListener("DOMContentLoaded", () => {
   mobileInput.addEventListener("input", (e) => {
     filterWebring(e.target.value);
   });
-  window.addEventListener("hashChange", () => {
-    handleUrlFragment(desktopInput);
-    handleUrlFragment(mobileInput);
+  // "hashChange" with a capital C is not a real event and never fires; use the
+  // single real hashchange event for both navigation and search highlighting
+  window.addEventListener("hashchange", () => {
+    if (window.location.hash.includes("?nav=")) {
+      navigateWebring();
+    } else {
+      handleUrlFragment(desktopInput);
+      handleUrlFragment(mobileInput);
+    }
   });
-  window.addEventListener("hashchange", navigateWebring);
 });
