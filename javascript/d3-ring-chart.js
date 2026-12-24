@@ -5,7 +5,7 @@ function checkIfGraphNeeded() {
   if (window.innerWidth < 640 && !mobileExists) {
     mobileExists = true;
     makeGraph("chart-container-mobile");
-  } else if (window.innerWidth > 640 && !desktopExists) {
+  } else if (window.innerWidth >= 640 && !desktopExists) {
     desktopExists = true;
     makeGraph("chart-container");
   }
@@ -34,7 +34,9 @@ function makeGraph(containerId) {
 
   const zoom = d3
     .zoom()
-    .scaleExtent([0.1, 4])
+    // the fitted view of the full ring can need a scale below 0.1 on small
+    // (mobile) containers, so allow zooming out far enough to reach it
+    .scaleExtent([0.05, 4])
     .on("zoom", (event) => {
       g.attr("transform", event.transform);
     });
@@ -112,6 +114,14 @@ function makeGraph(containerId) {
   simulation.force("link").links(links);
 
   function fitToView() {
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+
+    // the container can be hidden (mobile footer panel collapsed); fitting to
+    // a zero size would corrupt the transform, so report failure and let the
+    // caller retry once the container is visible again
+    if (!width || !height) return false;
+
     let minX = Infinity,
       minY = Infinity;
     let maxX = -Infinity,
@@ -130,10 +140,9 @@ function makeGraph(containerId) {
     maxX += padding;
     maxY += padding;
 
-    const width = container.clientWidth;
-    const height = container.clientHeight;
-
-    const scale = Math.min(width / (maxX - minX), height / (maxY - minY)) * 0.7;
+    // fit the padded extent exactly; an extra shrink factor on top of the
+    // padding made the ring needlessly tiny in the small mobile container
+    const scale = Math.min(width / (maxX - minX), height / (maxY - minY));
 
     const centerX = (minX + maxX) / 2;
     const centerY = (minY + maxY) / 2;
@@ -148,6 +157,7 @@ function makeGraph(containerId) {
           .scale(scale)
           .translate(-centerX, -centerY)
       );
+    return true;
   }
 
   function ticked() {
@@ -193,8 +203,15 @@ function makeGraph(containerId) {
   }
 
   function getNodeColor(d) {
-    const searchInput = document.getElementById("search");
-    const searchTerm = searchInput.value.toLowerCase();
+    // highlight from whichever search box has text: on mobile only
+    // #search-mobile is reachable, and it was previously never read here
+    const desktopInput = document.getElementById("search");
+    const mobileInput = document.getElementById("search-mobile");
+    const searchTerm = (
+      (mobileInput && mobileInput.value) ||
+      (desktopInput && desktopInput.value) ||
+      ""
+    ).toLowerCase();
 
     if (searchTerm === "") {
       return defaultNodeColor;
@@ -207,8 +224,13 @@ function makeGraph(containerId) {
     }
   }
 
-  document.getElementById("search").addEventListener("input", (e) => {
-    highlightAndZoomToNodes(e.target.value);
+  ["search", "search-mobile"].forEach((inputId) => {
+    const input = document.getElementById(inputId);
+    if (input) {
+      input.addEventListener("input", (e) => {
+        highlightAndZoomToNodes(e.target.value);
+      });
+    }
   });
 
   function highlightAndZoomToNodes(searchTerm) {
@@ -275,8 +297,13 @@ function makeGraph(containerId) {
         maxX += padding;
         maxY += padding;
 
+        // read the live container size; the width/height captured when the
+        // graph was built go stale after rotation or a breakpoint change
+        const currentWidth = container.clientWidth;
+        const currentHeight = container.clientHeight;
+
         const scale =
-          Math.min(width / (maxX - minX), height / (maxY - minY)) * 0.9;
+          Math.min(currentWidth / (maxX - minX), currentHeight / (maxY - minY)) * 0.9;
 
         const centerX = (minX + maxX) / 2;
         const centerY = (minY + maxY) / 2;
@@ -287,7 +314,7 @@ function makeGraph(containerId) {
           .call(
             zoom.transform,
             d3.zoomIdentity
-              .translate(width / 2, height / 2)
+              .translate(currentWidth / 2, currentHeight / 2)
               .scale(scale)
               .translate(-centerX, -centerY)
           );
@@ -317,21 +344,33 @@ function makeGraph(containerId) {
     ticked();
     if (simulation.alpha() < 0.1) {
       simulation.alphaTarget(0);
-      fitToView();
-      simulation.on("tick", ticked);
+      // only stop watching once a fit actually happened; if the container
+      // was hidden, keep the listener so a later tick can fit for real
+      if (fitToView()) {
+        simulation.on("tick", ticked);
+      }
     }
   });
 
   window.addEventListener("resize", () => {
     const newWidth = container.clientWidth;
     const newHeight = container.clientHeight;
+
+    // hidden container (mobile footer panel collapsed): a zero size viewBox
+    // would corrupt the graph, and there is nothing to refit yet
+    if (!newWidth || !newHeight) return;
+
     svg.attr("viewBox", `0 0 ${newWidth} ${newHeight}`);
 
     statsDisplay.attr("y", newHeight - 10);
     statsBackground.attr("y", newHeight - 30);
 
     simulation.force("center", d3.forceCenter(newWidth / 2, newHeight / 2));
-    simulation.alpha(0.3).restart();
+
+    // do not restart the simulation on resize: mobile browsers fire resize
+    // while scrolling (url bar show/hide), which made the graph re-animate
+    // and jump on every scroll. Refit the existing layout instead.
+    fitToView();
   });
 
   const statsDisplay = svg
