@@ -31,12 +31,14 @@ jobs:
             const fs = require('node:fs/promises');
             const body = await fs.readFile('health-report.md', 'utf8');
             const title = 'Webring Member Site Health Check';
+            const bot = 'github-actions[bot]';
             const issues = await github.paginate(github.rest.issues.listForRepo, {
               ...context.repo,
               state: 'open',
+              creator: bot,
               per_page: 100,
             });
-            const report = issues.find(issue => !issue.pull_request && issue.title === title);
+            const report = issues.find(issue => !issue.pull_request && issue.title === title && issue.user?.login === bot);
             if (report) {
               await github.rest.issues.update({ ...context.repo, issue_number: report.number, body });
             } else {
