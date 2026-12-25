@@ -247,19 +247,24 @@ export function diffSites(baseParsed, headParsed) {
     }
   }
 
-  // Slower path: find which entries are new vs modified/removed/misplaced.
-  const baseKeySet = new Set(
-    baseSites.map((s) => JSON.stringify([s?.name, s?.website, String(s?.year)]))
-  );
-  const headKeySet = new Set(
-    headSites.map((s) => JSON.stringify([s?.name, s?.website, String(s?.year)]))
-  );
+  // Slower path: find which entries are new vs modified/removed/misplaced,
+  // tracking entry multiplicities so exact duplicate insertions are caught.
+  const entryKey = (s) => JSON.stringify([s?.name, s?.website, String(s?.year)]);
+  const remainingBaseCounts = new Map();
+  for (const s of baseSites) {
+    const k = entryKey(s);
+    remainingBaseCounts.set(k, (remainingBaseCounts.get(k) || 0) + 1);
+  }
+  const headKeySet = new Set(headSites.map(entryKey));
 
   const added = [];
   for (let i = 0; i < headSites.length; i++) {
     const s = headSites[i];
-    const key = JSON.stringify([s?.name, s?.website, String(s?.year)]);
-    if (!baseKeySet.has(key)) {
+    const key = entryKey(s);
+    const count = remainingBaseCounts.get(key) || 0;
+    if (count > 0) {
+      remainingBaseCounts.set(key, count - 1);
+    } else {
       added.push({
         entry: s,
         index: i,

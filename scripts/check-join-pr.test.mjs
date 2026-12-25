@@ -178,6 +178,21 @@ test("fails on invalid fields and duplicate URL", async () => {
   assert.match(messages, /Duplicate website/);
 });
 
+test("fails on misplaced exact duplicate inserted before the end", async () => {
+  const headHtml = BASE_HTML.replace(
+    `      "sites": [\n`,
+    `      "sites": [\n        {\n          "name": "Justin Gu",\n          "year": 2026,\n          "website": "https://justin.run"\n        },\n`
+  );
+
+  const result = await runJoinChecks(BASE_HTML, headHtml, { skipNetwork: true });
+  assert.equal(result.ok, false);
+  assert.equal(result.isJoinPr, true);
+  assert.equal(result.placementOk, false);
+  const messages = result.errors.map((e) => e.message).join("\n");
+  assert.match(messages, /bottom/);
+  assert.match(messages, /Duplicate website/);
+});
+
 test("fails when site returns HTTP 404 or fails to load", async () => {
   const headHtml = appendEntry(
     BASE_HTML,
