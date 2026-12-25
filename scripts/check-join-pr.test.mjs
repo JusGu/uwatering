@@ -302,10 +302,9 @@ test("skips join checks for in-place member corrections (e.g. graduation year fi
   assert.equal(result.isJoinPr, false);
 });
 
-test("parses current repo index.html cleanly", async () => {
-  const fs = await import("node:fs");
-  const html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  const parsed = parseWebringData(html);
+test("parses webringData fixture with comments and marker line", () => {
+  const parsed = parseWebringData(BASE_HTML);
   assert.equal(parsed.ok, true);
-  assert.ok(parsed.sites.length > 100);
+  assert.equal(parsed.sites.length, 2);
+  assert.ok(parsed.markerLine > parsed.startLine);
 });
