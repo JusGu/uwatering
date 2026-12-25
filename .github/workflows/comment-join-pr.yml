@@ -17,11 +17,14 @@ jobs:
     steps:
       - name: Checkout trusted default branch
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Validate PR index.html with trusted script and post sticky comment
         uses: actions/github-script@v7
         with:
           script: |
+            const { execFileSync } = require("node:child_process");
             const path = require("node:path");
             const { pathToFileURL } = require("node:url");
 
@@ -57,25 +60,38 @@ jobs:
               return;
             }
 
-            async function fetchIndexHtml(fileOwner, fileRepo, ref) {
-              const { data } = await github.rest.repos.getContent({
-                owner: fileOwner,
-                repo: fileRepo,
-                path: "index.html",
-                ref,
-              });
-              if (!data || Array.isArray(data) || !data.content) {
-                throw new Error(`Could not read index.html at ${fileOwner}/${fileRepo}@${ref}`);
-              }
-              return Buffer.from(data.content, "base64").toString("utf8");
+            // Fetch PR head commit objects without checking out untrusted PR code,
+            // then diff against the merge-base so stale forks are not blamed for
+            // unrelated base-branch updates.
+            execFileSync(
+              "git",
+              ["fetch", "--no-tags", "origin", pr.base.sha],
+              { stdio: "inherit" }
+            );
+            execFileSync(
+              "git",
+              ["fetch", "--no-tags", "origin", `pull/${pr.number}/head:refs/remotes/pr/head`],
+              { stdio: "inherit" }
+            );
+            const fetchedHead = execFileSync("git", ["rev-parse", "refs/remotes/pr/head"], {
+              encoding: "utf8",
+            }).trim();
+            if (fetchedHead !== headSha) {
+              core.info(`PR #${pr.number} moved to ${fetchedHead} (expected ${headSha}); skipping stale run.`);
+              return;
             }
 
-            const headOwner = pr.head.repo?.owner?.login || owner;
-            const headRepo = pr.head.repo?.name || repo;
-            const [baseHtml, headHtml] = await Promise.all([
-              fetchIndexHtml(owner, repo, pr.base.sha),
-              fetchIndexHtml(headOwner, headRepo, pr.head.sha),
-            ]);
+            const mergeBase = execFileSync(
+              "git",
+              ["merge-base", pr.base.sha, fetchedHead],
+              { encoding: "utf8" }
+            ).trim();
+            const baseHtml = execFileSync("git", ["show", `${mergeBase}:index.html`], {
+              encoding: "utf8",
+            });
+            const headHtml = execFileSync("git", ["show", `${fetchedHead}:index.html`], {
+              encoding: "utf8",
+            });
 
             const checkerUrl = pathToFileURL(
               path.resolve("scripts/check-join-pr.mjs")
