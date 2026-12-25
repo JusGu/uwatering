@@ -1,0 +1,44 @@
+name: Webring Member Site Health Check
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency: member-site-health-check
+
+jobs:
+  health-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+      - run: node scripts/check-members.mjs --markdown health-report.md
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('node:fs/promises');
+            const body = await fs.readFile('health-report.md', 'utf8');
+            const title = 'Webring Member Site Health Check';
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              ...context.repo,
+              state: 'open',
+              per_page: 100,
+            });
+            const report = issues.find(issue => !issue.pull_request && issue.title === title);
+            if (report) {
+              await github.rest.issues.update({ ...context.repo, issue_number: report.number, body });
+            } else {
+              await github.rest.issues.create({ ...context.repo, title, body });
+            }

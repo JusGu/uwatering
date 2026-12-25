@@ -1,5 +1,10 @@
 {
+  "scripts": {
+    "health-check": "node scripts/check-members.mjs",
+    "test": "node --test"
+  },
   "devDependencies": {
+    "playwright": "^1.66.1",
     "tailwindcss": "^3.4.15"
   }
 }
