@@ -683,6 +683,39 @@
     <header class="webring-brand">
       <img src="webAssets/logoOnWhite.svg" width="197" height="38" alt="University of Waterloo Computer Science Webring" />
     </header>
+    <footer class="ring-dock" data-open="false">
+      <div class="member-search search-mobile" role="search">
+        <input type="search" id="search-mobile" aria-label="Search members by name, year, or URL" placeholder="Search members…" />
+        <button type="button" aria-label="Clear search" hidden>Clear</button>
+      </div>
+      <div class="ring-dock-bar">
+        <button type="button" id="ring-toggle" aria-expanded="false" aria-controls="ring-info">
+          <img src="webAssets/icons/expand.svg" width="17" height="17" alt="" />
+          <span>Ring &amp; info</span>
+        </button>
+        <nav class="ring-dock-links leading-none" aria-label="Webring links">
+          <a href="https://en.wikipedia.org/wiki/Webring"
+            class="font-latinMonoCondOblique text-lime-700 underline italic">what's a webring?</a>
+          <a href="https://github.com/JusGu/uwatering?tab=readme-ov-file#join-the-webring"
+            class="font-latinMonoCondOblique text-lime-700 underline italic">how can i join?</a>
+        </nav>
+      </div>
+
+      <div class="ring-drawer">
+        <section id="ring-info" inert aria-label="About the webring and ring graph">
+          <div class="ring-info-inner">
+            <p class="font-latinMonoRegular">
+              We are computer science students and alumni studying at the <a class="underline"
+                href="https://uwaterloo.ca/">University of Waterloo</a> in Ontario, Canada. If you're one of us, we
+              welcome you with open arms. (Or in this case, open
+              <a class="underline" href="https://github.com/JusGu/uwatering">open PRs</a>).
+            </p>
+            <div id="ring-mobile" class="ring-chart mt-4"></div>
+          </div>
+        </section>
+      </div>
+    </footer>
+
     <div class="member-directory">
       <p class="webring-intro font-latinRoman leading-tight">
         Welcome to the official webring of students studying CS at the
@@ -716,39 +749,6 @@
         <div id="chart-container"></div>
       </div>
     </div>
-
-    <footer class="ring-dock" data-open="false">
-      <div class="member-search search-mobile" role="search">
-        <input type="search" id="search-mobile" aria-label="Search members by name, year, or URL" placeholder="Search members…" />
-        <button type="button" aria-label="Clear search" hidden>Clear</button>
-      </div>
-      <div class="ring-dock-bar">
-        <button type="button" id="ring-toggle" aria-expanded="false" aria-controls="ring-info">
-          <img src="webAssets/icons/expand.svg" width="17" height="17" alt="" />
-          <span>Ring &amp; info</span>
-        </button>
-        <nav class="ring-dock-links leading-none" aria-label="Webring links">
-          <a href="https://en.wikipedia.org/wiki/Webring"
-            class="font-latinMonoCondOblique text-lime-700 underline italic">what's a webring?</a>
-          <a href="https://github.com/JusGu/uwatering?tab=readme-ov-file#join-the-webring"
-            class="font-latinMonoCondOblique text-lime-700 underline italic">how can i join?</a>
-        </nav>
-      </div>
-
-      <div class="ring-drawer">
-        <section id="ring-info" inert aria-label="About the webring and ring graph">
-          <div class="ring-info-inner">
-            <p class="font-latinMonoRegular">
-              We are computer science students and alumni studying at the <a class="underline"
-                href="https://uwaterloo.ca/">University of Waterloo</a> in Ontario, Canada. If you're one of us, we
-              welcome you with open arms. (Or in this case, open
-              <a class="underline" href="https://github.com/JusGu/uwatering">open PRs</a>).
-            </p>
-            <div id="ring-mobile" class="ring-chart mt-4"></div>
-          </div>
-        </section>
-      </div>
-    </footer>
 
     <nav class="webring-links leading-none" aria-label="Webring links">
       <a href="https://en.wikipedia.org/wiki/Webring"
