@@ -542,12 +542,16 @@ function extractSameOriginScriptUrls(html, pageUrl) {
   return [...urls];
 }
 
+const CHILD_CHUNK_URL_RE =
+  /^(?:\.\.?\/|\/|assets\/|_app\/|_next\/|https?:\/\/)[^?]+\.m?js(?:\?.*)?$/;
+
 function extractChildChunkUrls(jsText, scriptUrl, pageUrl, origin) {
   const urls = new Set();
-  const chunkRe =
-    /["'`](\.\.?\/[^"'`\s\\]+\.m?js(?:\?[^"'`\s\\]*)?|(?:\/|assets\/|_app\/|_next\/|https?:\/\/)[^"'`\s\\]+\.m?js(?:\?[^"'`\s\\]*)?)["'`]/g;
-  for (const m of jsText.matchAll(chunkRe)) {
+  // Match short quoted non-whitespace literals in linear time, then filter with an anchored check.
+  const literalRe = /["'`]([^"'`\s\\]{1,500})["'`]/g;
+  for (const m of jsText.matchAll(literalRe)) {
     const ref = m[1];
+    if (!CHILD_CHUNK_URL_RE.test(ref)) continue;
     // Relative ./ or ../ resolves against the current script; root-like assets/ resolves against the page.
     const base = ref.startsWith(".") ? scriptUrl : pageUrl;
     const resolved = resolveSameOriginJsUrl(ref, base, origin);
