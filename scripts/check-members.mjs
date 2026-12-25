@@ -49,6 +49,18 @@ async function hasRingLink(page) {
   return matches.some(Boolean);
 }
 
+async function hasRingLinkBeforeDeadline(page, remaining) {
+  let timer;
+  try {
+    return await Promise.race([
+      hasRingLink(page),
+      new Promise((resolve) => { timer = setTimeout(resolve, Math.ceil(remaining), null); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function checkOnce(browser, website, { navigationTimeout, hydrationTimeout }) {
   const page = await browser.newPage({ acceptDownloads: false });
   try {
@@ -67,11 +79,15 @@ async function checkOnce(browser, website, { navigationTimeout, hydrationTimeout
       return { status: 'down', reason: 'HTTP ' + response.status() };
     }
 
-    const deadline = Date.now() + hydrationTimeout;
-    do {
-      if (await hasRingLink(page)) return { status: 'healthy' };
-      await delay(Math.min(250, Math.max(0, deadline - Date.now())));
-    } while (Date.now() < deadline);
+    const deadline = performance.now() + hydrationTimeout;
+    let remaining;
+    while ((remaining = deadline - performance.now()) > 0) {
+      const found = await hasRingLinkBeforeDeadline(page, remaining);
+      if (found === null) break;
+      if (found) return { status: 'healthy' };
+      remaining = deadline - performance.now();
+      if (remaining > 0) await delay(Math.min(250, remaining));
+    }
 
     return { status: 'missing-link', reason: 'No webring link found after rendering' };
   } finally {

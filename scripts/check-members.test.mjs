@@ -82,6 +82,37 @@ test('checks rendered links, retries problems, and preserves member order', asyn
   assert.equal(visits.get('/rendered'), 1);
 });
 
+test('times out unresponsive frame evaluations and safely closes both attempts', { timeout: 2_000 }, async () => {
+  let evaluations = 0;
+  let closedPages = 0;
+  const browser = {
+    async newPage() {
+      const pending = Promise.withResolvers();
+      return {
+        goto: async () => ({ status: () => 200 }),
+        frames: () => [{
+          isDetached: () => false,
+          locator: () => ({
+            evaluateAll() {
+              evaluations++;
+              return pending.promise;
+            },
+          }),
+        }],
+        async close() {
+          closedPages++;
+          pending.reject(new Error('Page closed while evaluating links'));
+        },
+      };
+    },
+  };
+  const member = { name: 'Example', website: 'https://example.com/' };
+  const results = await checkMembers(browser, [member], { hydrationTimeout: 30 });
+  assert.deepEqual(results, [{ ...member, status: 'missing-link', reason: 'No webring link found after rendering' }]);
+  assert.equal(evaluations, 2);
+  assert.equal(closedPages, 2);
+});
+
 test('reports empty sections and escapes member content in issue tables', () => {
   const checkedAt = '2026-12-25T00:00:00.000Z';
   const empty = formatMarkdown({
