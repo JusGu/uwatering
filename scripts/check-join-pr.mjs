@@ -26,6 +26,15 @@ const ASSET_PATH_RE = /^\/(?:icon\.[a-z0-9_-]+\.svg|webAssets\/)/i;
 const RING_URL_RE =
   /(?:https?:)?(?:\\\/\\\/|\/\/)cs\.uwatering\.com(?:(?:\\\/|\/|[?#])[^\s"'`<>\\)]*)?(?=$|[\s"'`<>\\),;])/gi;
 
+function escapeInline(value, maxLen = 200) {
+  const cleaned = String(value ?? "")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/[`*_\[\]<>@#]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned.length > maxLen ? cleaned.slice(0, maxLen) + "…" : cleaned;
+}
+
 export function formatUrl(url) {
   return String(url)
     .trim()
@@ -85,7 +94,7 @@ export function parseWebringData(html) {
     return {
       ok: false,
       error:
-        `Invalid syntax in \`webringData\` near line ${errorLine}: ${err.message}. ` +
+        `Invalid syntax in \`webringData\` near line ${errorLine}: ${escapeInline(err.message)}. ` +
         `Check for a missing comma after the previous entry's \`}\`, unquoted keys, or mismatched quotes.`,
       line: errorLine,
     };
@@ -312,7 +321,7 @@ export function diffSites(baseParsed, headParsed) {
     if (missingFromHead.length > 0) {
       const names = missingFromHead
         .slice(0, 3)
-        .map((s) => `\`${s?.name ?? "unknown"}\``)
+        .map((s) => `\`${escapeInline(s?.name ?? "unknown")}\``)
         .join(", ");
       placementErrors.push({
         message:
@@ -367,7 +376,7 @@ export function validateEntry(entry, existingSites, line) {
   const extraKeys = keys.filter((k) => !EXPECTED_KEYS.has(k));
   if (extraKeys.length > 0) {
     errors.push({
-      message: `Unexpected field(s): ${extraKeys.map((k) => `\`${k}\``).join(", ")}. Expected only \`name\`, \`website\`, and \`year\`.`,
+      message: `Unexpected field(s): ${extraKeys.map((k) => `\`${escapeInline(k)}\``).join(", ")}. Expected only \`name\`, \`website\`, and \`year\`.`,
       line,
     });
   }
@@ -380,7 +389,7 @@ export function validateEntry(entry, existingSites, line) {
     });
   } else if (PLACEHOLDER_NAMES.has(entry.name.trim().toLowerCase())) {
     errors.push({
-      message: `\`name\` looks like a placeholder (\`${entry.name}\`). Replace it with your actual name.`,
+      message: `\`name\` looks like a placeholder (\`${escapeInline(entry.name)}\`). Replace it with your actual name.`,
       line,
     });
   }
@@ -397,7 +406,7 @@ export function validateEntry(entry, existingSites, line) {
 
   if (!yearStr || !/^\d{4}$/.test(yearStr)) {
     errors.push({
-      message: `Invalid \`year\` (\`${String(yearVal)}\`). Must be a 4-digit graduation year like \`"2028"\`.`,
+      message: `Invalid \`year\` (\`${escapeInline(yearVal)}\`). Must be a 4-digit graduation year like \`"2028"\`.`,
       line,
     });
   } else {
@@ -419,9 +428,10 @@ export function validateEntry(entry, existingSites, line) {
     });
   } else {
     const rawUrl = entry.website.trim();
+    const safeUrl = escapeInline(rawUrl);
     if (!/^https?:\/\//i.test(rawUrl)) {
       errors.push({
-        message: `\`website\` (\`${rawUrl}\`) must start with \`https://\` (or \`http://\`).`,
+        message: `\`website\` (\`${safeUrl}\`) must start with \`https://\` (or \`http://\`).`,
         line,
       });
     } else {
@@ -430,7 +440,7 @@ export function validateEntry(entry, existingSites, line) {
         parsedUrl = new URL(rawUrl);
       } catch {
         errors.push({
-          message: `\`website\` (\`${rawUrl}\`) is not a valid URL.`,
+          message: `\`website\` (\`${safeUrl}\`) is not a valid URL.`,
           line,
         });
       }
@@ -438,7 +448,7 @@ export function validateEntry(entry, existingSites, line) {
         const host = parsedUrl.hostname.toLowerCase();
         if (!host.includes(".") || PLACEHOLDER_HOSTS.has(host)) {
           errors.push({
-            message: `\`website\` (\`${rawUrl}\`) must use your real public domain (not \`${host}\`).`,
+            message: `\`website\` (\`${safeUrl}\`) must use your real public domain (not \`${escapeInline(host)}\`).`,
             line,
           });
         } else {
@@ -448,7 +458,7 @@ export function validateEntry(entry, existingSites, line) {
           );
           if (dup) {
             errors.push({
-              message: `Duplicate website: \`${rawUrl}\` is already in the webring under \`${dup.name}\` (\`${dup.website}\`).`,
+              message: `Duplicate website: \`${safeUrl}\` is already in the webring under \`${escapeInline(dup.name)}\` (\`${escapeInline(dup.website)}\`).`,
               line,
             });
           }
@@ -539,7 +549,7 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
       reachable: false,
       status: null,
       finalUrl: websiteUrl,
-      reachableError: `Could not load \`${websiteUrl}\` (${reason}). Make sure your site is deployed and publicly accessible.`,
+      reachableError: `Could not load \`${escapeInline(websiteUrl)}\` (${escapeInline(reason)}). Make sure your site is deployed and publicly accessible.`,
       hasBacklink: false,
       backlinkError: null,
       foundLinks: [],
@@ -552,7 +562,7 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
       reachable: false,
       status: response.status,
       finalUrl,
-      reachableError: `\`${websiteUrl}\` returned HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}. Your site must load with an HTTP 2xx status.`,
+      reachableError: `\`${escapeInline(websiteUrl)}\` returned HTTP ${response.status}${response.statusText ? ` ${escapeInline(response.statusText)}` : ""}. Your site must load with an HTTP 2xx status.`,
       hasBacklink: false,
       backlinkError: null,
       foundLinks: [],
@@ -568,7 +578,7 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
       reachable: false,
       status: response.status,
       finalUrl,
-      reachableError: `Could not read response body from \`${finalUrl}\` (${reason}). Make sure your site finishes loading cleanly.`,
+      reachableError: `Could not read response body from \`${escapeInline(finalUrl)}\` (${escapeInline(reason)}). Make sure your site finishes loading cleanly.`,
       hasBacklink: false,
       backlinkError: null,
       foundLinks: [],
@@ -618,7 +628,7 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
       reachableError: null,
       hasBacklink: false,
       backlinkError:
-        `No link back to \`https://cs.uwatering.com\` found on \`${finalUrl}\`.${iconHint} ` +
+        `No link back to \`https://cs.uwatering.com\` found on \`${escapeInline(finalUrl)}\`.${iconHint} ` +
         `Add the webring widget (see the [widget template](https://github.com/JusGu/uwatering#widget-template)) before merging.`,
       foundLinks: [],
     };
@@ -635,7 +645,7 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
       reachableError: null,
       hasBacklink: false,
       backlinkError:
-        `Found a webring link (\`${ringLinks[0]}\`), but it still contains the placeholder \`your-site-here\`. ` +
+        `Found a webring link (\`${escapeInline(ringLinks[0])}\`), but it still contains the placeholder \`your-site-here\`. ` +
         `Replace \`your-site-here\` with your actual site URL.`,
       foundLinks: ringLinks,
     };
@@ -748,13 +758,6 @@ export async function runJoinChecks(
     errors,
     entryResults,
   };
-}
-
-function escapeInline(value) {
-  return String(value ?? "")
-    .replace(/[\r\n]+/g, " ")
-    .replace(/[`*_\[\]<>]/g, "")
-    .trim();
 }
 
 export function formatMarkdownReport(result) {

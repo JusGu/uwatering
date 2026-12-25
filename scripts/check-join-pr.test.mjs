@@ -302,6 +302,19 @@ test("skips join checks for in-place member corrections (e.g. graduation year fi
   assert.equal(result.isJoinPr, false);
 });
 
+test("sanitizes multiline and markdown-injecting field values in reports", async () => {
+  const headHtml = appendEntry(
+    BASE_HTML,
+    `        {\n          "name": "Alice",\n          "website": "https://alice.dev",\n          "year": "bad\\n\\n## Fake Heading\\n@everyone [click](https://evil.test)"\n        }`
+  );
+  const result = await runJoinChecks(BASE_HTML, headHtml, { skipNetwork: true });
+  assert.equal(result.ok, false);
+  const report = formatMarkdownReport(result);
+  assert.doesNotMatch(report, /## Fake Heading/);
+  assert.doesNotMatch(report, /@everyone/);
+  assert.doesNotMatch(report, /\[click\]/);
+});
+
 test("parses webringData fixture with comments and marker line", () => {
   const parsed = parseWebringData(BASE_HTML);
   assert.equal(parsed.ok, true);
