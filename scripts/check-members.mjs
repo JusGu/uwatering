@@ -10,7 +10,9 @@ export function parseMembers(html) {
   const data = html.match(/<script>\s*const webringData\s*=\s*(\{[\s\S]*?\})\s*;\s*<\/script>/);
   if (!data) throw new Error('Could not find webringData in index.html');
 
-  const { sites } = JSON.parse(data[1].replace(/^\s*\/\/.*$/gm, ''));
+  const json = data[1].replace(/^\s*\/\/.*$/gm, '')
+    .replace(/("(?:\\[\s\S]|[^"\\])*")|,(?=\s*[}\]])/g, '$1');
+  const { sites } = JSON.parse(json);
   if (!Array.isArray(sites) || sites.length === 0) {
     throw new Error('webringData.sites must be a non-empty array');
   }

@@ -15,6 +15,14 @@ test('reads the member list without executing the inline script', () => {
   assert.throws(() => parseMembers(html.replace('https://example.com/', 'file:///')), /Invalid member/);
 });
 
+test('allows trailing commas without changing commas inside member strings', () => {
+  const html = '<script>const webringData = { "sites": [\n'
+    + '{"name":"Example \\"quoted\\", }", "website":"https://example.com/#,]",},\n'
+    + '// Add your site above\n'
+    + '], };</script>';
+  assert.deepEqual(parseMembers(html), [{ name: 'Example "quoted", }', website: 'https://example.com/#,]' }]);
+});
+
 test('checks rendered links, retries problems, and preserves member order', async (t) => {
   const visits = new Map();
   const server = createServer((request, response) => {
