@@ -30,7 +30,7 @@ function setupDrawer() {
   function setOpen(open) {
     dock.dataset.open = String(open);
     toggle.setAttribute("aria-expanded", String(open));
-    toggle.querySelector("span").textContent = open ? "Close ring" : "Ring & info";
+    toggle.querySelector("span").textContent = open ? "CLOSE" : "MORE INFO";
     info.inert = !open;
   }
   toggle.addEventListener("click", () => setOpen(dock.dataset.open === "false"));
