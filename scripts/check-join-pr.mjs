@@ -16,11 +16,21 @@ const PLACEHOLDER_HOSTS = new Set([
 ]);
 
 const REQUEST_TIMEOUT_MS = 15_000;
-const SCRIPT_TIMEOUT_MS = 10_000;
-const MAX_SCRIPTS_TO_INSPECT = 10;
+const SCRIPT_TIMEOUT_MS = 8_000;
+const MAX_SCRIPTS_TO_INSPECT = 25;
+const MAX_SCRIPT_DEPTH = 3;
 const MAX_SCRIPT_BYTES = 2 * 1024 * 1024;
+const SCRIPT_SCAN_BUDGET_MS = 20_000;
 const USER_AGENT =
   "Mozilla/5.0 (compatible; uwatering-join-check/1.0; +https://cs.uwatering.com)";
+
+const BOT_CHALLENGE_PATTERNS = [
+  /making sure you['’]?re not a bot/i,
+  /anubis_challenge|id=["']anubis_|\.within\.website\/x\/cmd\/anubis/i,
+  /cf-browser-verification|challenge-platform|just a moment\.\.\./i,
+  /vercel security checkpoint/i,
+  /attention required!\s*\|\s*cloudflare/i,
+];
 
 const ASSET_PATH_RE = /^\/(?:icon\.[a-z0-9_-]+\.svg|webAssets\/)/i;
 const RING_URL_RE =
@@ -496,6 +506,21 @@ export function extractRingLinks(text, { isHtml = false } = {}) {
   };
 }
 
+function resolveSameOriginJsUrl(rawRef, baseUrl, origin) {
+  try {
+    const resolved = new URL(rawRef, baseUrl);
+    if (
+      (resolved.protocol === "http:" || resolved.protocol === "https:") &&
+      resolved.origin === origin
+    ) {
+      return resolved.href;
+    }
+  } catch {
+    // Ignore malformed script URLs.
+  }
+  return null;
+}
+
 function extractSameOriginScriptUrls(html, pageUrl) {
   const origin = new URL(pageUrl).origin;
   const urls = new Set();
@@ -504,30 +529,57 @@ function extractSameOriginScriptUrls(html, pageUrl) {
     /<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi,
     /<link\b[^>]*\brel=["']modulepreload["'][^>]*\bhref=["']([^"']+)["'][^>]*>/gi,
     /<link\b[^>]*\bhref=["']([^"']+)["'][^>]*\brel=["']modulepreload["'][^>]*>/gi,
+    /\bimport\(\s*["']([^"']+\.m?js(?:\?[^"']*)?)["']\s*\)/gi,
   ];
 
   for (const re of patterns) {
     for (const m of html.matchAll(re)) {
-      try {
-        const resolved = new URL(m[1], pageUrl);
-        if (
-          (resolved.protocol === "http:" || resolved.protocol === "https:") &&
-          resolved.origin === origin
-        ) {
-          urls.add(resolved.href);
-        }
-      } catch {
-        // Ignore malformed script URLs.
-      }
+      const resolved = resolveSameOriginJsUrl(m[1], pageUrl, origin);
+      if (resolved) urls.add(resolved);
     }
   }
 
-  return [...urls].slice(0, MAX_SCRIPTS_TO_INSPECT);
+  return [...urls];
+}
+
+function extractChildChunkUrls(jsText, scriptUrl, pageUrl, origin) {
+  const urls = new Set();
+  const chunkRe =
+    /["'`](\.\.?\/[^"'`\s\\]+\.m?js|(?:\/|assets\/|_app\/|_next\/)[^"'`\s\\]+\.m?js)["'`]/g;
+  for (const m of jsText.matchAll(chunkRe)) {
+    const ref = m[1];
+    // Relative ./ or ../ resolves against the current script; root-like assets/ resolves against the page.
+    const base = ref.startsWith(".") ? scriptUrl : pageUrl;
+    const resolved = resolveSameOriginJsUrl(ref, base, origin);
+    if (resolved) urls.add(resolved);
+  }
+  return [...urls];
+}
+
+export function detectBotChallenge(status, headers, body) {
+  const cfMitigated = headers?.get?.("cf-mitigated") || "";
+  if (/challenge/i.test(cfMitigated)) {
+    return "Cloudflare bot challenge";
+  }
+  if (headers?.get?.("x-anubis-status") || headers?.get?.("x-anubis-rule")) {
+    return "Anubis bot challenge";
+  }
+  if (body && BOT_CHALLENGE_PATTERNS.some((re) => re.test(body))) {
+    return "bot protection challenge page";
+  }
+  if (status === 403 || status === 429) {
+    const server = headers?.get?.("server") || "";
+    if (/cloudflare|vercel|ddos-guard/i.test(server)) {
+      return `HTTP ${status} from ${server} bot protection`;
+    }
+  }
+  return null;
 }
 
 /**
  * Checks that `websiteUrl` responds with HTTP 2xx and contains a link back to `cs.uwatering.com`
- * (searching raw HTML first, then same-origin JS bundles for client-rendered SPAs).
+ * (searching raw HTML first, then same-origin JS bundles and lazy chunks for SPAs).
+ * Bot-protection challenge pages return `unverified: true` (soft warning, not a hard failure).
  */
 export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
   let response;
@@ -544,6 +596,8 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
     const reason = err?.cause?.code || err?.name || err?.message || "network error";
     return {
       reachable: false,
+      unverified: false,
+      unverifiedReason: null,
       status: null,
       finalUrl: websiteUrl,
       reachableError: `Could not load \`${escapeInline(websiteUrl)}\` (${escapeInline(reason)}). Make sure your site is deployed and publicly accessible.`,
@@ -554,9 +608,56 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
   }
 
   const finalUrl = response.url || websiteUrl;
-  if (!response.ok) {
+  let html = "";
+  try {
+    html = await response.text();
+  } catch (err) {
+    if (!response.ok) {
+      return {
+        reachable: false,
+        unverified: false,
+        unverifiedReason: null,
+        status: response.status,
+        finalUrl,
+        reachableError: `\`${escapeInline(websiteUrl)}\` returned HTTP ${response.status}${response.statusText ? ` ${escapeInline(response.statusText)}` : ""}. Your site must load with an HTTP 2xx status.`,
+        hasBacklink: false,
+        backlinkError: null,
+        foundLinks: [],
+      };
+    }
+    const reason = err?.cause?.code || err?.name || err?.message || "body read error";
     return {
       reachable: false,
+      unverified: false,
+      unverifiedReason: null,
+      status: response.status,
+      finalUrl,
+      reachableError: `Could not read response body from \`${escapeInline(finalUrl)}\` (${escapeInline(reason)}). Make sure your site finishes loading cleanly.`,
+      hasBacklink: false,
+      backlinkError: null,
+      foundLinks: [],
+    };
+  }
+
+  if (!response.ok) {
+    const challenge = detectBotChallenge(response.status, response.headers, html);
+    if (challenge) {
+      return {
+        reachable: true,
+        unverified: true,
+        unverifiedReason: `Could not automatically verify \`${escapeInline(finalUrl)}\` (${escapeInline(challenge)}) — a maintainer will check manually.`,
+        status: response.status,
+        finalUrl,
+        reachableError: null,
+        hasBacklink: false,
+        backlinkError: null,
+        foundLinks: [],
+      };
+    }
+    return {
+      reachable: false,
+      unverified: false,
+      unverifiedReason: null,
       status: response.status,
       finalUrl,
       reachableError: `\`${escapeInline(websiteUrl)}\` returned HTTP ${response.status}${response.statusText ? ` ${escapeInline(response.statusText)}` : ""}. Your site must load with an HTTP 2xx status.`,
@@ -566,29 +667,45 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
     };
   }
 
-  let html;
-  try {
-    html = await response.text();
-  } catch (err) {
-    const reason = err?.cause?.code || err?.name || err?.message || "body read error";
-    return {
-      reachable: false,
-      status: response.status,
-      finalUrl,
-      reachableError: `Could not read response body from \`${escapeInline(finalUrl)}\` (${escapeInline(reason)}). Make sure your site finishes loading cleanly.`,
-      hasBacklink: false,
-      backlinkError: null,
-      foundLinks: [],
-    };
-  }
   const htmlFound = extractRingLinks(html, { isHtml: true });
   let ringLinks = [...htmlFound.ringLinks];
   let iconOnlyLinks = [...htmlFound.iconOnlyLinks];
 
-  // If not found in initial HTML, inspect same-origin JS bundles (React/Vite/Vue/Svelte SPAs).
+  // If 2xx HTML has no backlink and is a bot-protection challenge page (e.g. Anubis/Cloudflare),
+  // report a soft warning instead of a false missing-backlink failure.
   if (ringLinks.length === 0) {
-    const scriptUrls = extractSameOriginScriptUrls(html, finalUrl);
-    for (const scriptUrl of scriptUrls) {
+    const challenge = detectBotChallenge(response.status, response.headers, html);
+    if (challenge) {
+      return {
+        reachable: true,
+        unverified: true,
+        unverifiedReason: `Could not automatically verify \`${escapeInline(finalUrl)}\` (${escapeInline(challenge)}) — a maintainer will check manually.`,
+        status: response.status,
+        finalUrl,
+        reachableError: null,
+        hasBacklink: false,
+        backlinkError: null,
+        foundLinks: [],
+      };
+    }
+  }
+
+  // If not found in initial HTML, BFS same-origin JS bundles & code-split chunks
+  // (React/Vite/SvelteKit/Vue/Next.js SPAs).
+  if (ringLinks.length === 0) {
+    const origin = new URL(finalUrl).origin;
+    const seen = new Set();
+    const queue = extractSameOriginScriptUrls(html, finalUrl).map((u) => ({
+      url: u,
+      depth: 0,
+    }));
+    const deadline = Date.now() + SCRIPT_SCAN_BUDGET_MS;
+
+    while (queue.length > 0 && seen.size < MAX_SCRIPTS_TO_INSPECT && Date.now() < deadline) {
+      const { url: scriptUrl, depth } = queue.shift();
+      if (seen.has(scriptUrl)) continue;
+      seen.add(scriptUrl);
+
       try {
         const sRes = await fetchImpl(scriptUrl, {
           redirect: "follow",
@@ -600,10 +717,19 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
         if (contentLen > MAX_SCRIPT_BYTES) continue;
         const jsText = await sRes.text();
         if (jsText.length > MAX_SCRIPT_BYTES) continue;
+
         const jsFound = extractRingLinks(jsText);
         ringLinks.push(...jsFound.ringLinks);
         iconOnlyLinks.push(...jsFound.iconOnlyLinks);
-        if (ringLinks.length > 0) break;
+        if (ringLinks.some((l) => !/your-site-here/i.test(l))) break;
+
+        if (depth < MAX_SCRIPT_DEPTH) {
+          for (const childUrl of extractChildChunkUrls(jsText, scriptUrl, finalUrl, origin)) {
+            if (!seen.has(childUrl)) {
+              queue.push({ url: childUrl, depth: depth + 1 });
+            }
+          }
+        }
       } catch {
         // Ignore individual script fetch failures and continue checking others.
       }
@@ -620,6 +746,8 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
         : "";
     return {
       reachable: true,
+      unverified: false,
+      unverifiedReason: null,
       status: response.status,
       finalUrl,
       reachableError: null,
@@ -637,6 +765,8 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
   if (nonPlaceholderLinks.length === 0) {
     return {
       reachable: true,
+      unverified: false,
+      unverifiedReason: null,
       status: response.status,
       finalUrl,
       reachableError: null,
@@ -650,6 +780,8 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
 
   return {
     reachable: true,
+    unverified: false,
+    unverifiedReason: null,
     status: response.status,
     finalUrl,
     reachableError: null,
@@ -729,7 +861,7 @@ export async function runJoinChecks(
           message: liveResult.reachableError,
           line: item.line,
         });
-      } else if (!liveResult.hasBacklink) {
+      } else if (!liveResult.hasBacklink && !liveResult.unverified) {
         errors.push({
           check: "Webring link",
           message: liveResult.backlinkError,
@@ -777,12 +909,18 @@ export function formatMarkdownReport(result) {
       lines.push("- ✅ **Placement**: Added at the bottom of `webringData.sites`");
       lines.push("- ✅ **Entry format**: Valid `name`, `website`, and `year` (no duplicate URL)");
       if (item.liveResult) {
-        lines.push(
-          `- ✅ **Site reachable**: \`${website}\` returned HTTP ${item.liveResult.status}`
-        );
-        lines.push(
-          `- ✅ **Webring link**: Found link back to \`cs.uwatering.com\` (\`${escapeInline(item.liveResult.foundLinks[0])}\`)`
-        );
+        if (item.liveResult.unverified) {
+          lines.push(
+            `- ⚠️ **Live site & webring link**: ${item.liveResult.unverifiedReason}`
+          );
+        } else {
+          lines.push(
+            `- ✅ **Site reachable**: \`${website}\` returned HTTP ${item.liveResult.status}`
+          );
+          lines.push(
+            `- ✅ **Webring link**: Found link back to \`cs.uwatering.com\` (\`${escapeInline(item.liveResult.foundLinks[0])}\`)`
+          );
+        }
       }
       lines.push("");
     }
@@ -820,7 +958,11 @@ export function formatMarkdownReport(result) {
       }
 
       if (item.liveResult) {
-        if (item.liveResult.reachable) {
+        if (item.liveResult.unverified) {
+          lines.push(
+            `- ⚠️ **Live site & webring link**${label}: ${item.liveResult.unverifiedReason}`
+          );
+        } else if (item.liveResult.reachable) {
           lines.push(
             `- ✅ **Site reachable**${label}: \`${escapeInline(item.entry.website)}\` returned HTTP ${item.liveResult.status}`
           );

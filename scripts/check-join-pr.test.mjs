@@ -109,6 +109,90 @@ test("passes on a valid entry with client-rendered SPA JS bundle backlink", asyn
   assert.equal(result.entryResults[0].liveResult.hasBacklink, true);
 });
 
+test("passes on code-split Vite and SvelteKit lazy-loaded JS chunks", async () => {
+  const viteHead = appendEntry(
+    BASE_HTML,
+    `        {\n          "name": "Vite User",\n          "website": "https://viteuser.dev",\n          "year": "2028"\n        }`
+  );
+  const viteRes = await runJoinChecks(BASE_HTML, viteHead, {
+    fetchImpl: mockFetch({
+      "https://viteuser.dev": {
+        status: 200,
+        body: `<script type="module" src="/assets/index.js"></script>`,
+      },
+      "https://viteuser.dev/assets/index.js": {
+        status: 200,
+        body: `const lazy = () => import("assets/ClassicApp.js");`,
+      },
+      "https://viteuser.dev/assets/ClassicApp.js": {
+        status: 200,
+        body: `const href = "https://cs.uwatering.com/#viteuser.dev?nav=prev";`,
+      },
+    }),
+  });
+  assert.equal(viteRes.ok, true);
+  assert.equal(viteRes.entryResults[0].liveResult.hasBacklink, true);
+
+  const svelteHead = appendEntry(
+    BASE_HTML,
+    `        {\n          "name": "Svelte User",\n          "website": "https://svelteuser.dev",\n          "year": "2029"\n        }`
+  );
+  const svelteRes = await runJoinChecks(BASE_HTML, svelteHead, {
+    fetchImpl: mockFetch({
+      "https://svelteuser.dev": {
+        status: 200,
+        body: `<script>Promise.all([import("./_app/immutable/entry/app.js")]);</script>`,
+      },
+      "https://svelteuser.dev/_app/immutable/entry/app.js": {
+        status: 200,
+        body: `const nodes = [() => import("../nodes/0.js")];`,
+      },
+      "https://svelteuser.dev/_app/immutable/nodes/0.js": {
+        status: 200,
+        body: `import "../chunks/footer.js";`,
+      },
+      "https://svelteuser.dev/_app/immutable/chunks/footer.js": {
+        status: 200,
+        body: `const w = '<a href="https://cs.uwatering.com/#svelteuser.dev">ring</a>';`,
+      },
+    }),
+  });
+  assert.equal(svelteRes.ok, true);
+  assert.equal(svelteRes.entryResults[0].liveResult.hasBacklink, true);
+});
+
+test("returns soft unverified warning instead of failing on bot challenge pages", async () => {
+  const headHtml = appendEntry(
+    BASE_HTML,
+    `        {\n          "name": "Protected Site",\n          "website": "https://protected.dev",\n          "year": "2028"\n        }`
+  );
+
+  const anubisRes = await runJoinChecks(BASE_HTML, headHtml, {
+    fetchImpl: mockFetch({
+      "https://protected.dev": {
+        status: 200,
+        body: `<html><head><title>Making sure you're not a bot!</title></head><body><script id="anubis_challenge"></script></body></html>`,
+      },
+    }),
+  });
+  assert.equal(anubisRes.ok, true);
+  assert.equal(anubisRes.entryResults[0].liveResult.unverified, true);
+  assert.match(formatMarkdownReport(anubisRes), /⚠️/);
+
+  const cfRes = await runJoinChecks(BASE_HTML, headHtml, {
+    fetchImpl: mockFetch({
+      "https://protected.dev": {
+        status: 403,
+        statusText: "Forbidden",
+        headers: { "cf-mitigated": "challenge" },
+        body: `<html><title>Just a moment...</title></html>`,
+      },
+    }),
+  });
+  assert.equal(cfRes.ok, true);
+  assert.equal(cfRes.entryResults[0].liveResult.unverified, true);
+});
+
 test("fails on malformed JSON syntax (missing comma)", async () => {
   const headHtml = appendEntry(
     BASE_HTML,
