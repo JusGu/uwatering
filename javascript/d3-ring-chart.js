@@ -17,6 +17,8 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     .style("cursor", "grab");
 
   const drift = svg.append("g").attr("class", "ring-drift");
+  const hitArea = drift.append("rect")
+    .attr("x", -4).attr("y", -4).attr("fill", "transparent");
   const graph = drift.append("g");
   const canHover = window.matchMedia("(hover: hover)");
   let hovering = false;
@@ -53,7 +55,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
       zooming = false;
       updateDrift();
     });
-  svg.call(zoom);
+  drift.call(zoom);
 
   const lines = graph.append("g").selectAll("line").data(links).join("line")
     .attr("stroke", "#948ba1");
@@ -81,8 +83,10 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     .text(member => member.website.replace(/^https?:\/\//, ""));
 
   const statsBackground = svg.append("rect")
+    .attr("pointer-events", "none")
     .attr("fill", "#4f587c").attr("x", 5).attr("rx", 5).attr("height", 25);
   const stats = svg.append("text")
+    .attr("pointer-events", "none")
     .attr("class", "font-latinMonoCondOblique italic")
     .attr("x", 10).attr("fill", "white").attr("font-size", "1rem");
 
@@ -140,11 +144,11 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     const scale = Math.min(4, width / (maxX - minX + 2 * padding), height / (maxY - minY + 2 * padding));
     const transform = d3.zoomIdentity.translate(width / 2, height / 2).scale(scale)
       .translate(-(minX + maxX) / 2, -(minY + maxY) / 2);
-    svg.interrupt();
+    drift.interrupt();
     if (animate && !reducedMotion.matches) {
-      svg.transition().duration(260).ease(d3.easeCubicOut).call(zoom.transform, transform);
+      drift.transition().duration(260).ease(d3.easeCubicOut).call(zoom.transform, transform);
     } else {
-      svg.call(zoom.transform, transform);
+      drift.call(zoom.transform, transform);
     }
   }
 
@@ -155,6 +159,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     width = w;
     height = h;
     svg.attr("viewBox", `0 0 ${width} ${height}`);
+    hitArea.attr("width", width + 8).attr("height", height + 8);
     stats.attr("y", height - 13);
     statsBackground.attr("y", height - 30);
     fit(false);
