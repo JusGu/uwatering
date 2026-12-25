@@ -547,8 +547,9 @@ const CHILD_CHUNK_URL_RE =
 
 function extractChildChunkUrls(jsText, scriptUrl, pageUrl, origin) {
   const urls = new Set();
-  // Match short quoted non-whitespace literals in linear time, then filter with an anchored check.
-  const literalRe = /["'`]([^"'`\s\\]{1,500})["'`]/g;
+  // Match short quoted non-whitespace literals in linear time without consuming quotes
+  // (so empty strings or adjacent quotes in minified bundles never swallow the next URL's opening quote).
+  const literalRe = /(?<=["'`])([^"'`\s\\]{1,500})(?=["'`])/g;
   for (const m of jsText.matchAll(literalRe)) {
     const ref = m[1];
     if (!CHILD_CHUNK_URL_RE.test(ref)) continue;
