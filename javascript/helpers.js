@@ -12,7 +12,8 @@ export function matchesMember(site, query) {
 
 function memberUrl(value) {
   const url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
-  return `${url.host.replace(/^www\./, "")}${url.pathname.replace(/\/$/, "")}${url.search}${url.hash}`;
+  const path = url.pathname.replace(/\/$/, "").replace(/\/index\.html?$/, "");
+  return `${url.host.replace(/^www\./, "")}${path}${url.search}${url.hash}`;
 }
 
 export function resolveFragment(hash, sites) {
