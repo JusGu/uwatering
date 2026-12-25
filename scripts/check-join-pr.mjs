@@ -545,7 +545,7 @@ function extractSameOriginScriptUrls(html, pageUrl) {
 function extractChildChunkUrls(jsText, scriptUrl, pageUrl, origin) {
   const urls = new Set();
   const chunkRe =
-    /["'`](\.\.?\/[^"'`\s\\]+\.m?js|(?:\/|assets\/|_app\/|_next\/)[^"'`\s\\]+\.m?js)["'`]/g;
+    /["'`](\.\.?\/[^"'`\s\\]+\.m?js(?:\?[^"'`\s\\]*)?|(?:\/|assets\/|_app\/|_next\/|https?:\/\/)[^"'`\s\\]+\.m?js(?:\?[^"'`\s\\]*)?)["'`]/g;
   for (const m of jsText.matchAll(chunkRe)) {
     const ref = m[1];
     // Relative ./ or ../ resolves against the current script; root-like assets/ resolves against the page.
