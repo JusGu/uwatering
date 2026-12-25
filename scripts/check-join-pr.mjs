@@ -227,22 +227,19 @@ export function diffSites(baseParsed, headParsed) {
     };
   }
 
-  // If the array length did not grow and every changed slot is an in-place edit
-  // of an existing member (same name or same normalized website), treat it as a
-  // member correction rather than a join PR.
+  // If the array length did not grow and every changed slot keeps the same
+  // normalized website (e.g. fixing a graduation year or name spelling), treat
+  // it as a member correction rather than a join PR. Website changes still run
+  // through validation so duplicate URLs are caught.
   if (headSites.length === baseSites.length) {
     let allInPlaceCorrections = true;
     for (let i = 0; i < baseSites.length; i++) {
       if (entriesEqual(baseSites[i], headSites[i])) continue;
-      const sameName =
-        typeof baseSites[i]?.name === "string" &&
-        typeof headSites[i]?.name === "string" &&
-        baseSites[i].name.trim().toLowerCase() === headSites[i].name.trim().toLowerCase();
       const sameSite =
         typeof baseSites[i]?.website === "string" &&
         typeof headSites[i]?.website === "string" &&
         formatUrl(baseSites[i].website) === formatUrl(headSites[i].website);
-      if (!sameName && !sameSite) {
+      if (!sameSite) {
         allInPlaceCorrections = false;
         break;
       }

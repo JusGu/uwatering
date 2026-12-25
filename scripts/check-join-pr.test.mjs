@@ -302,6 +302,17 @@ test("skips join checks for in-place member corrections (e.g. graduation year fi
   assert.equal(result.isJoinPr, false);
 });
 
+test("fails when a member keeps their name but changes website to an existing duplicate", async () => {
+  const headHtml = BASE_HTML.replace(
+    '"website": "https://andyhe.ca"',
+    '"website": "https://justin.run"'
+  );
+  const result = await runJoinChecks(BASE_HTML, headHtml, { skipNetwork: true });
+  assert.equal(result.ok, false);
+  const messages = result.errors.map((e) => e.message).join("\n");
+  assert.match(messages, /Duplicate website/);
+});
+
 test("sanitizes multiline and markdown-injecting field values in reports", async () => {
   const headHtml = appendEntry(
     BASE_HTML,
