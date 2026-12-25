@@ -26,38 +26,60 @@ export function parseMembers(html) {
   });
 }
 
-async function hasRingLink(page) {
-  const matches = await Promise.all(page.frames().map(async (frame) => {
+const challengeMarker = 'script#anubis_version[type="application/json"]';
+
+async function inspectFrames(page) {
+  const frames = page.frames();
+  const mainFrame = page.mainFrame();
+  const matches = await Promise.all(frames.map(async (frame) => {
     try {
-      return await frame.locator('a[href]').evaluateAll((anchors, hosts) => (
-        anchors.some((anchor) => {
+      return await frame.locator('a[href], ' + challengeMarker).evaluateAll((elements, hosts) => ({
+        blocked: elements.some((element) => element.localName === 'script'),
+        linked: elements.some((anchor) => {
+          if (anchor.localName !== 'a') return false;
           try {
             const url = new URL(anchor.getAttribute('href'), anchor.baseURI);
             return (url.protocol === 'https:' || url.protocol === 'http:') && hosts.includes(url.hostname);
           } catch {
             return false;
           }
-        })
-      ), ringHosts);
+        }),
+      }), ringHosts);
     } catch (error) {
       if (frame.isDetached() || /Execution context was destroyed|Cannot find context/.test(error.message)) {
-        return false;
+        return null;
       }
       throw error;
     }
   }));
-  return matches.some(Boolean);
+  if (matches.some((result) => result?.linked)) return 'healthy';
+  if (matches[frames.indexOf(mainFrame)]?.blocked) return 'unverified';
+  return null;
 }
 
-async function hasRingLinkBeforeDeadline(page, remaining) {
+async function beforeDeadline(operation, remaining) {
   let timer;
   try {
     return await Promise.race([
-      hasRingLink(page),
-      new Promise((resolve) => { timer = setTimeout(resolve, Math.ceil(remaining), null); }),
+      operation,
+      new Promise((resolve) => { timer = setTimeout(resolve, Math.ceil(remaining), 'timeout'); }),
     ]);
   } finally {
     clearTimeout(timer);
+  }
+}
+
+async function openRingMenu(page, remaining) {
+  const menu = page.getByRole('button', { name: /^(?:(?:UWaterloo|Waterloo|CS)\s+)*Webring$|^UWatering$/i })
+    .and(page.locator('[aria-haspopup]:not([aria-haspopup="false"]):not([aria-expanded="true"])'))
+    .first();
+  try {
+    if (!await menu.isVisible()) return false;
+    await menu.click({ timeout: Math.min(500, Math.ceil(remaining)) });
+    return true;
+  } catch (error) {
+    if (error instanceof errors.TimeoutError) return false;
+    throw error;
   }
 }
 
@@ -80,11 +102,22 @@ async function checkOnce(browser, website, { navigationTimeout, hydrationTimeout
     }
 
     const deadline = performance.now() + hydrationTimeout;
+    let openedMenu = false;
     let remaining;
     while ((remaining = deadline - performance.now()) > 0) {
-      const found = await hasRingLinkBeforeDeadline(page, remaining);
-      if (found === null) break;
-      if (found) return { status: 'healthy' };
+      const inspection = await beforeDeadline(inspectFrames(page), remaining);
+      if (inspection === 'timeout') break;
+      if (inspection === 'healthy') return { status: 'healthy' };
+      if (inspection === 'unverified') {
+        return { status: 'unverified', reason: 'Bot protection prevented Chromium from verifying the page' };
+      }
+      remaining = deadline - performance.now();
+      if (!openedMenu && remaining > 0) {
+        const menu = await beforeDeadline(openRingMenu(page, remaining), remaining);
+        if (menu === 'timeout') break;
+        openedMenu = menu;
+        if (openedMenu) continue;
+      }
       remaining = deadline - performance.now();
       if (remaining > 0) await delay(Math.min(250, remaining));
     }
@@ -126,7 +159,8 @@ function markdownCell(value) {
 
 function summary(counts) {
   return counts.total + ' total · ' + counts.healthy + ' healthy · '
-    + counts.down + ' down · ' + counts['missing-link'] + ' missing webring link';
+    + counts.down + ' down · ' + counts['missing-link'] + ' missing webring link · '
+    + (counts.unverified ?? 0) + ' unverified';
 }
 
 export function formatMarkdown({ checkedAt, counts, results }) {
@@ -141,7 +175,9 @@ export function formatMarkdown({ checkedAt, counts, results }) {
       + 'These results reflect what the runner observed; verify flagged sites before taking action.',
   ];
 
-  for (const [status, title] of [['down', 'Down sites'], ['missing-link', 'Missing Webring Link']]) {
+  for (const [status, title] of [
+    ['down', 'Down sites'], ['missing-link', 'Missing Webring Link'], ['unverified', 'Could Not Verify'],
+  ]) {
     const rows = results.filter((site) => site.status === status);
     lines.push('', '## ' + title, '');
     if (rows.length === 0) {
@@ -170,7 +206,7 @@ async function main() {
     await browser.close();
   }
 
-  const counts = { total: results.length, healthy: 0, down: 0, 'missing-link': 0 };
+  const counts = { total: results.length, healthy: 0, down: 0, 'missing-link': 0, unverified: 0 };
   for (const { status } of results) counts[status]++;
   const report = { checkedAt: new Date().toISOString(), counts, results };
   if (values.markdown) await writeFile(values.markdown, formatMarkdown(report));

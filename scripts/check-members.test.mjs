@@ -53,6 +53,18 @@ test('checks rendered links, retries problems, and preserves member order', asyn
       case '/network-error':
         request.socket.destroy();
         break;
+      case '/menu':
+        response.end('<button aria-label="Socratica Webring" aria-haspopup="true">Other ring</button>'
+          + '<button aria-label="CS Webring" aria-expanded="false" aria-haspopup="true">Ring</button>'
+          + '<script>document.querySelector("[aria-expanded]").onclick = (event) => {'
+          + 'event.target.setAttribute("aria-expanded", "true");'
+          + 'event.target.insertAdjacentHTML("afterend", ' + JSON.stringify(ringLink) + ');'
+          + '};</script>');
+        break;
+      case '/blocked':
+        response.end('<title>Access denied</title>'
+          + '<script id="anubis_version" type="application/json">"v1.26.2"</script>');
+        break;
       default:
         response.end('<a href="https://cs.uwatering.com.example.org">Imposter</a>'
           + '<img src="https://uwatering.com/icon.svg" alt="Webring">');
@@ -62,7 +74,7 @@ test('checks rendered links, retries problems, and preserves member order', asyn
   t.after(() => server.close());
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const members = ['rendered', 'frame', 'retry', 'down', 'network-error', 'missing'].map((name) => ({
+  const members = ['rendered', 'frame', 'retry', 'down', 'network-error', 'missing', 'menu', 'blocked'].map((name) => ({
     name,
     website: 'http://127.0.0.1:' + server.address().port + '/' + name,
   }));
@@ -75,11 +87,15 @@ test('checks rendered links, retries problems, and preserves member order', asyn
     ['down', 'down'],
     ['network-error', 'down'],
     ['missing', 'missing-link'],
+    ['menu', 'healthy'],
+    ['blocked', 'unverified'],
   ]);
   assert.equal(results[3].reason, 'HTTP 404');
   assert.match(results[4].reason, /net::ERR_/);
   for (const route of ['/retry', '/down', '/missing']) assert.equal(visits.get(route), 2);
   assert.equal(visits.get('/rendered'), 1);
+  assert.equal(visits.get('/menu'), 1);
+  assert.equal(visits.get('/blocked'), 2);
 });
 
 test('times out unresponsive frame evaluations and safely closes both attempts', { timeout: 2_000 }, async () => {
@@ -88,17 +104,19 @@ test('times out unresponsive frame evaluations and safely closes both attempts',
   const browser = {
     async newPage() {
       const pending = Promise.withResolvers();
+      const frame = {
+        isDetached: () => false,
+        locator: () => ({
+          evaluateAll() {
+            evaluations++;
+            return pending.promise;
+          },
+        }),
+      };
       return {
         goto: async () => ({ status: () => 200 }),
-        frames: () => [{
-          isDetached: () => false,
-          locator: () => ({
-            evaluateAll() {
-              evaluations++;
-              return pending.promise;
-            },
-          }),
-        }],
+        frames: () => [frame],
+        mainFrame: () => frame,
         async close() {
           closedPages++;
           pending.reject(new Error('Page closed while evaluating links'));
@@ -119,6 +137,7 @@ test('reports empty sections and escapes member content in issue tables', () => 
     checkedAt, counts: { total: 1, healthy: 1, down: 0, 'missing-link': 0 }, results: [],
   });
   assert.match(empty, /## Down sites\n\nNone.\n\n## Missing Webring Link\n\nNone./);
+  assert.match(empty, /## Could Not Verify\n\nNone./);
   const report = formatMarkdown({
     checkedAt,
     counts: { total: 1, healthy: 0, down: 1, 'missing-link': 0 },
@@ -126,4 +145,15 @@ test('reports empty sections and escapes member content in issue tables', () => 
   });
   assert.match(report, /1 total · 0 healthy · 1 down · 0 missing webring link/);
   assert.match(report, /&#64;example &#124; &#60;tag&#62; \| https:\/\/example.com\/ \| HTTP 404/);
+});
+
+test('reports blocked members separately from missing links', () => {
+  const report = formatMarkdown({
+    checkedAt: '2026-12-25T00:00:00.000Z',
+    counts: { total: 1, healthy: 0, down: 0, 'missing-link': 0, unverified: 1 },
+    results: [{ name: 'Blocked', website: 'https://example.com/', status: 'unverified', reason: 'Bot protection' }],
+  });
+  assert.match(report, /0 missing webring link · 1 unverified/);
+  assert.match(report, /## Missing Webring Link\n\nNone./);
+  assert.match(report, /## Could Not Verify[\s\S]*\| Blocked \| https:\/\/example.com\/ \| Bot protection \|/);
 });
