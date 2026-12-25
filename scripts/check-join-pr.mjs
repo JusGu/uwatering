@@ -724,7 +724,8 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
         if (ringLinks.some((l) => !/your-site-here/i.test(l))) break;
 
         if (depth < MAX_SCRIPT_DEPTH) {
-          for (const childUrl of extractChildChunkUrls(jsText, scriptUrl, finalUrl, origin)) {
+          const resolvedScriptUrl = sRes.url || scriptUrl;
+          for (const childUrl of extractChildChunkUrls(jsText, resolvedScriptUrl, finalUrl, origin)) {
             if (!seen.has(childUrl)) {
               queue.push({ url: childUrl, depth: depth + 1 });
             }
