@@ -33,18 +33,20 @@ async function inspectFrames(page) {
   const mainFrame = page.mainFrame();
   const matches = await Promise.all(frames.map(async (frame) => {
     try {
-      return await frame.locator('a[href], ' + challengeMarker).evaluateAll((elements, hosts) => ({
-        blocked: elements.some((element) => element.localName === 'script'),
-        linked: elements.some((anchor) => {
-          if (anchor.localName !== 'a') return false;
+      const anchors = frame.locator('a[href]');
+      const [blocked, links] = await Promise.all([
+        frame === mainFrame ? frame.locator(challengeMarker).count() : 0,
+        anchors.evaluateAll((elements, hosts) => elements.flatMap((anchor, index) => {
           try {
             const url = new URL(anchor.getAttribute('href'), anchor.baseURI);
-            return (url.protocol === 'https:' || url.protocol === 'http:') && hosts.includes(url.hostname);
+            if (!['https:', 'http:'].includes(url.protocol) || !hosts.includes(url.hostname)) return [];
+            return [{ index, directional: /[?&]nav=(?:prev|next)(?:&|$)/i.test(url.href) }];
           } catch {
-            return false;
+            return [];
           }
-        }),
-      }), ringHosts);
+        }), ringHosts),
+      ]);
+      return { blocked, links: links.map(({ index, directional }) => ({ anchor: anchors.nth(index), directional })) };
     } catch (error) {
       if (frame.isDetached() || /Execution context was destroyed|Cannot find context/.test(error.message)) {
         return null;
@@ -52,9 +54,11 @@ async function inspectFrames(page) {
       throw error;
     }
   }));
-  if (matches.some((result) => result?.linked)) return 'healthy';
-  if (matches[frames.indexOf(mainFrame)]?.blocked) return 'unverified';
-  return null;
+  const links = matches.flatMap((result) => result?.links ?? []);
+  return {
+    blocked: matches.some((result) => result?.blocked),
+    links: links.sort((a, b) => Number(a.directional) - Number(b.directional)),
+  };
 }
 
 async function beforeDeadline(operation, remaining) {
@@ -83,6 +87,51 @@ async function openRingMenu(page, remaining) {
   }
 }
 
+async function confirmRingLink(page, links) {
+  const context = page.context();
+  const deadline = performance.now() + 15_000;
+  const responses = new Set();
+  const onResponse = (response) => {
+    if (!response.request().isNavigationRequest() || !response.ok()) return;
+    const url = new URL(response.url());
+    if (['https:', 'http:'].includes(url.protocol) && ringHosts.includes(url.hostname)) responses.add(url.href);
+  };
+  const landed = () => context.pages().some((tab) => tab.frames().some((frame) => {
+    const url = URL.parse(frame.url());
+    if (!url) return false;
+    url.hash = '';
+    return responses.has(url.href);
+  }));
+  const sourceUrl = page.url();
+  context.on('response', onResponse);
+  try {
+    for (const { anchor } of links.slice(0, 3)) {
+      if (deadline - performance.now() <= 0) break;
+      try {
+        await anchor.click({ timeout: 2_000, noWaitAfter: true });
+      } catch (error) {
+        if (!(error instanceof errors.TimeoutError)) throw error;
+        try {
+          await anchor.press('Enter', { timeout: 750, noWaitAfter: true });
+        } catch (keyboardError) {
+          if (!(keyboardError instanceof errors.TimeoutError)) throw keyboardError;
+          continue;
+        }
+      }
+      const waitUntil = Math.min(deadline, performance.now() + 5_000);
+      while (performance.now() < waitUntil) {
+        if (landed()) return true;
+        await delay(100);
+      }
+      if (landed()) return true;
+      if (page.isClosed() || page.url() !== sourceUrl) break;
+    }
+    return false;
+  } finally {
+    context.off('response', onResponse);
+  }
+}
+
 async function checkOnce(browser, website, { navigationTimeout, hydrationTimeout }) {
   const page = await browser.newPage({ acceptDownloads: false });
   try {
@@ -107,9 +156,12 @@ async function checkOnce(browser, website, { navigationTimeout, hydrationTimeout
     while ((remaining = deadline - performance.now()) > 0) {
       const inspection = await beforeDeadline(inspectFrames(page), remaining);
       if (inspection === 'timeout') break;
-      if (inspection === 'healthy') return { status: 'healthy' };
-      if (inspection === 'unverified') {
+      if (inspection.blocked) {
         return { status: 'unverified', reason: 'Bot protection prevented Chromium from verifying the page' };
+      }
+      if (inspection.links.length > 0) {
+        if (await confirmRingLink(page, inspection.links)) return { status: 'healthy' };
+        return { status: 'unverified', reason: 'Found a webring link but could not confirm navigation to the ring' };
       }
       remaining = deadline - performance.now();
       if (!openedMenu && remaining > 0) {
@@ -129,9 +181,9 @@ async function checkOnce(browser, website, { navigationTimeout, hydrationTimeout
 }
 
 export async function checkMembers(browser, members, {
-  concurrency = 8,
+  concurrency = 4,
   navigationTimeout = 20_000,
-  hydrationTimeout = 3_000,
+  hydrationTimeout = 15_000,
 } = {}) {
   const results = new Array(members.length);
   let next = 0;
@@ -171,7 +223,7 @@ export function formatMarkdown({ checkedAt, counts, results }) {
     '',
     '**' + summary(counts) + '**',
     '',
-    'Sites are checked in Chromium and retried once before being listed here. '
+    'Sites are checked in Chromium, including activating a webring link to verify navigation, and retried once before being listed here. '
       + 'These results reflect what the runner observed; verify flagged sites before taking action.',
   ];
 

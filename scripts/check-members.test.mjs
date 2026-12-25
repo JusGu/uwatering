@@ -25,6 +25,7 @@ test('allows trailing commas without changing commas inside member strings', () 
 
 test('checks rendered links, retries problems, and preserves member order', async (t) => {
   const visits = new Map();
+  const ringVisits = new Map();
   const server = createServer((request, response) => {
     const visitsToPage = (visits.get(request.url) ?? 0) + 1;
     visits.set(request.url, visitsToPage);
@@ -65,6 +66,16 @@ test('checks rendered links, retries problems, and preserves member order', asyn
         response.end('<title>Access denied</title>'
           + '<script id="anubis_version" type="application/json">"v1.26.2"</script>');
         break;
+      case '/popup':
+        response.end('<a href="https://cs.uwatering.com/popup#member" target="_blank">Ring</a>');
+        break;
+      case '/covered':
+        response.end('<a style="position:absolute;top:30px;left:20px" href="https://cs.uwatering.com/covered">Ring</a>'
+          + '<div style="position:absolute;inset:0;background:white"></div>');
+        break;
+      case '/wrong-destination':
+        response.end('<a href="https://cs.uwatering.com/wrong">Ring</a>');
+        break;
       default:
         response.end('<a href="https://cs.uwatering.com.example.org">Imposter</a>'
           + '<img src="https://uwatering.com/icon.svg" alt="Webring">');
@@ -74,12 +85,28 @@ test('checks rendered links, retries problems, and preserves member order', asyn
   t.after(() => server.close());
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const members = ['rendered', 'frame', 'retry', 'down', 'network-error', 'missing', 'menu', 'blocked'].map((name) => ({
+  const fixtureBrowser = {
+    async newPage(options) {
+      const page = await browser.newPage(options);
+      await page.context().route('**://cs.uwatering.com/**', async (route) => {
+        const path = new URL(route.request().url()).pathname;
+        ringVisits.set(path, (ringVisits.get(path) ?? 0) + 1);
+        if (path === '/wrong') {
+          await route.fulfill({ status: 302, headers: { location: 'http://127.0.0.1:' + server.address().port + '/other' } });
+        } else {
+          await route.fulfill({ contentType: 'text/html', body: '<title>Test Ring</title>' });
+        }
+      });
+      return page;
+    },
+  };
+  const members = ['rendered', 'frame', 'retry', 'down', 'network-error', 'missing', 'menu', 'blocked',
+    'popup', 'covered', 'wrong-destination'].map((name) => ({
     name,
     website: 'http://127.0.0.1:' + server.address().port + '/' + name,
   }));
 
-  const results = await checkMembers(browser, members, { hydrationTimeout: 750 });
+  const results = await checkMembers(fixtureBrowser, members, { hydrationTimeout: 2_000 });
   assert.deepEqual(results.map(({ name, status }) => [name, status]), [
     ['rendered', 'healthy'],
     ['frame', 'healthy'],
@@ -89,6 +116,9 @@ test('checks rendered links, retries problems, and preserves member order', asyn
     ['missing', 'missing-link'],
     ['menu', 'healthy'],
     ['blocked', 'unverified'],
+    ['popup', 'healthy'],
+    ['covered', 'healthy'],
+    ['wrong-destination', 'unverified'],
   ]);
   assert.equal(results[3].reason, 'HTTP 404');
   assert.match(results[4].reason, /net::ERR_/);
@@ -96,6 +126,9 @@ test('checks rendered links, retries problems, and preserves member order', asyn
   assert.equal(visits.get('/rendered'), 1);
   assert.equal(visits.get('/menu'), 1);
   assert.equal(visits.get('/blocked'), 2);
+  assert.equal(ringVisits.get('/popup'), 1);
+  assert.equal(ringVisits.get('/covered'), 1);
+  assert.equal(ringVisits.get('/wrong'), 2);
 });
 
 test('times out unresponsive frame evaluations and safely closes both attempts', { timeout: 2_000 }, async () => {
@@ -107,6 +140,7 @@ test('times out unresponsive frame evaluations and safely closes both attempts',
       const frame = {
         isDetached: () => false,
         locator: () => ({
+          count: async () => 0,
           evaluateAll() {
             evaluations++;
             return pending.promise;
