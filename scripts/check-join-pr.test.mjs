@@ -243,6 +243,13 @@ test("skips join checks cleanly when webringData is unchanged", async () => {
   assert.equal(result.isJoinPr, false);
 });
 
+test("skips join checks for in-place member corrections (e.g. graduation year fix)", async () => {
+  const headHtml = BASE_HTML.replace('"year": "2030"', '"year": "2029"');
+  const result = await runJoinChecks(BASE_HTML, headHtml, { skipNetwork: true });
+  assert.equal(result.ok, true);
+  assert.equal(result.isJoinPr, false);
+});
+
 test("parses current repo index.html cleanly", async () => {
   const fs = await import("node:fs");
   const html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
