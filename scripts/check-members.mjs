@@ -144,7 +144,7 @@ async function main() {
     json: { type: 'string' },
   } });
   const members = parseMembers(await readFile(new URL('../index.html', import.meta.url), 'utf8'));
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ chromiumSandbox: true });
   let results;
   try {
     results = await checkMembers(browser, members);
