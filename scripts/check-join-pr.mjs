@@ -561,17 +561,15 @@ export function detectBotChallenge(status, headers, body) {
   if (/challenge/i.test(cfMitigated)) {
     return "Cloudflare bot challenge";
   }
+  const vercelMitigated = headers?.get?.("x-vercel-mitigated") || "";
+  if (/challenge/i.test(vercelMitigated)) {
+    return "Vercel bot challenge";
+  }
   if (headers?.get?.("x-anubis-status") || headers?.get?.("x-anubis-rule")) {
     return "Anubis bot challenge";
   }
   if (body && BOT_CHALLENGE_PATTERNS.some((re) => re.test(body))) {
     return "bot protection challenge page";
-  }
-  if (status === 403 || status === 429) {
-    const server = headers?.get?.("server") || "";
-    if (/cloudflare|vercel|ddos-guard/i.test(server)) {
-      return `HTTP ${status} from ${server} bot protection`;
-    }
   }
   return null;
 }
