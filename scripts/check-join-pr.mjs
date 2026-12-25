@@ -27,7 +27,7 @@ const USER_AGENT =
 const BOT_CHALLENGE_PATTERNS = [
   /making sure you['’]?re not a bot/i,
   /anubis_challenge|id=["']anubis_|\.within\.website\/x\/cmd\/anubis/i,
-  /cf-browser-verification|challenge-platform|just a moment\.\.\./i,
+  /cf-browser-verification|<title>\s*just a moment\.\.\.\s*<\/title>/i,
   /vercel security checkpoint/i,
   /attention required!\s*\|\s*cloudflare/i,
 ];
@@ -671,25 +671,6 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
   let ringLinks = [...htmlFound.ringLinks];
   let iconOnlyLinks = [...htmlFound.iconOnlyLinks];
 
-  // If 2xx HTML has no backlink and is a bot-protection challenge page (e.g. Anubis/Cloudflare),
-  // report a soft warning instead of a false missing-backlink failure.
-  if (ringLinks.length === 0) {
-    const challenge = detectBotChallenge(response.status, response.headers, html);
-    if (challenge) {
-      return {
-        reachable: true,
-        unverified: true,
-        unverifiedReason: `Could not automatically verify \`${escapeInline(finalUrl)}\` (${escapeInline(challenge)}) — a maintainer will check manually.`,
-        status: response.status,
-        finalUrl,
-        reachableError: null,
-        hasBacklink: false,
-        backlinkError: null,
-        foundLinks: [],
-      };
-    }
-  }
-
   // If not found in initial HTML, BFS same-origin JS bundles & code-split chunks
   // (React/Vite/SvelteKit/Vue/Next.js SPAs).
   if (ringLinks.length === 0) {
@@ -741,6 +722,21 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
   iconOnlyLinks = [...new Set(iconOnlyLinks)];
 
   if (ringLinks.length === 0) {
+    const challenge = detectBotChallenge(response.status, response.headers, html);
+    if (challenge) {
+      return {
+        reachable: true,
+        unverified: true,
+        unverifiedReason: `Could not automatically verify \`${escapeInline(finalUrl)}\` (${escapeInline(challenge)}) — a maintainer will check manually.`,
+        status: response.status,
+        finalUrl,
+        reachableError: null,
+        hasBacklink: false,
+        backlinkError: null,
+        foundLinks: [],
+      };
+    }
+
     const iconHint =
       iconOnlyLinks.length > 0
         ? " Found the webring icon image, but no clickable link to `https://cs.uwatering.com`."
