@@ -16,9 +16,43 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     .style("background-color", "#faf8f8")
     .style("cursor", "grab");
 
-  const graph = svg.append("g");
+  const drift = svg.append("g").attr("class", "ring-drift");
+  const graph = drift.append("g");
+  const canHover = window.matchMedia("(hover: hover)");
+  let hovering = false;
+  let dragging = false;
+  let zooming = false;
+  let visible = false;
+
+  function updateDrift() {
+    drift.attr("data-idle", visible && !document.hidden && !hovering && !dragging && !zooming ? "" : null);
+  }
+
+  new IntersectionObserver(([entry]) => {
+    visible = entry.intersectionRatio > 0;
+    updateDrift();
+  }).observe(container);
+  document.addEventListener("visibilitychange", updateDrift);
+  svg
+    .on("pointerenter", event => {
+      hovering = canHover.matches && event.pointerType !== "touch";
+      updateDrift();
+    })
+    .on("pointerleave", () => {
+      hovering = false;
+      updateDrift();
+    });
+
   const zoom = d3.zoom().scaleExtent([0.025, 4])
-    .on("zoom", event => graph.attr("transform", event.transform));
+    .on("start", () => {
+      zooming = true;
+      updateDrift();
+    })
+    .on("zoom", event => graph.attr("transform", event.transform))
+    .on("end", () => {
+      zooming = false;
+      updateDrift();
+    });
   svg.call(zoom);
 
   const lines = graph.append("g").selectAll("line").data(links).join("line")
@@ -30,7 +64,6 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     .style("cursor", "pointer")
     .on("click", (event, member) => window.open(member.website, "_blank", "noopener"));
 
-  const canHover = window.matchMedia("(hover: hover)");
   circles
     .on("pointerenter", function () {
       if (canHover.matches) d3.select(this).attr("fill", highlightedNodeColor);
@@ -65,6 +98,8 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
   node.call(d3.drag()
     .on("start", (event, member) => {
       if (!event.active) simulation.alphaTarget(0.3).restart();
+      dragging = true;
+      updateDrift();
       svg.style("cursor", "grabbing");
       member.fx = member.x;
       member.fy = member.y;
@@ -75,6 +110,8 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     })
     .on("end", (event, member) => {
       if (!event.active) simulation.alphaTarget(0);
+      dragging = Boolean(event.active);
+      updateDrift();
       svg.style("cursor", "grab");
       member.fx = null;
       member.fy = null;

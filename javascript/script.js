@@ -24,18 +24,59 @@ function setupDrawer() {
   const toggle = document.getElementById("ring-toggle");
   const info = document.getElementById("ring-info");
   const page = document.querySelector(".webring-page");
+  const search = dock.querySelector(".search-mobile");
+  const viewport = window.visualViewport;
 
-  toggle.addEventListener("click", () => {
-    const open = dock.dataset.open === "false";
+  function setOpen(open) {
     dock.dataset.open = String(open);
     toggle.setAttribute("aria-expanded", String(open));
     toggle.querySelector("span").textContent = open ? "Close ring" : "Ring & info";
     info.inert = !open;
-  });
+  }
+  toggle.addEventListener("click", () => setOpen(dock.dataset.open === "false"));
+  search.addEventListener("focusin", () => setOpen(false));
 
   new ResizeObserver(() => {
     if (dock.offsetHeight) page.style.setProperty("--dock-height", `${dock.offsetHeight}px`);
   }).observe(dock);
+
+  function keyboardViewport() {
+    return viewport?.scale === 1 && search.contains(document.activeElement) ? viewport : null;
+  }
+
+  let frame;
+  let inset = 0;
+  function updateInset() {
+    if (frame !== undefined) return;
+    frame = requestAnimationFrame(() => {
+      frame = undefined;
+      const visible = keyboardViewport();
+      const next = visible ? Math.max(0, document.documentElement.clientHeight - visible.height - visible.offsetTop) : 0;
+      if (next !== inset) {
+        inset = next;
+        page.style.setProperty("--keyboard-inset", `${inset}px`);
+      }
+    });
+  }
+  viewport?.addEventListener("resize", updateInset);
+  viewport?.addEventListener("scroll", updateInset);
+  search.addEventListener("focusin", updateInset);
+  search.addEventListener("focusout", updateInset);
+
+  return function revealMatch(row, behavior) {
+    if (!dock.offsetHeight) {
+      row.scrollIntoView({ block: "center", behavior });
+      return;
+    }
+
+    const visible = keyboardViewport();
+    const top = visible?.offsetTop ?? 0;
+    const bottom = Math.min(dock.getBoundingClientRect().top, visible ? top + visible.height : window.innerHeight);
+    const rect = row.getBoundingClientRect();
+    if (bottom > top && (rect.top < top || rect.bottom > bottom)) {
+      window.scrollBy({ top: (rect.top + rect.bottom - top - bottom) / 2, behavior });
+    }
+  };
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -63,7 +104,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const rows = sites.map(makeMemberRow);
   list.replaceChildren(...rows);
 
-  setupDrawer();
+  const revealMatch = setupDrawer();
   const chartContainer = document.getElementById("chart-container");
   function placeChart() {
     const host = document.getElementById(desktop.matches ? "ring-desktop" : "ring-mobile");
@@ -92,7 +133,7 @@ document.addEventListener("DOMContentLoaded", () => {
     chart?.highlight(matches, Boolean(query));
 
     if (scroll && firstMatch !== -1) {
-      rows[firstMatch].scrollIntoView({ block: "center", behavior: reducedMotion.matches ? "instant" : "smooth" });
+      revealMatch(rows[firstMatch], reducedMotion.matches ? "instant" : "smooth");
     }
   }
 
@@ -100,7 +141,7 @@ document.addEventListener("DOMContentLoaded", () => {
     input.addEventListener("input", () => search(input.value, true));
     input.nextElementSibling.addEventListener("click", () => {
       search("");
-      input.focus();
+      input.focus({ preventScroll: true });
     });
   }
 

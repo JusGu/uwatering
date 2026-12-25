@@ -48,10 +48,10 @@
 
 .webring-page {
   --gold: #8a4800;
-  --cream: #fffcf7;
   --paper: #fffefb;
   --line: #ded3c2;
-  --dock-height: calc(54px + env(safe-area-inset-bottom));
+  --dock-height: calc(105px + env(safe-area-inset-bottom));
+  --keyboard-inset: 0px;
   min-height: 100dvh;
   padding: 24px;
   overflow-x: clip;
@@ -157,7 +157,7 @@
   font-family: latin-mono-regular, monospace;
 }
 
-.search-mobile, .ring-dock { display: none; }
+.ring-dock { display: none; }
 
 @media (hover: hover) {
   .webring-page a:hover { color: #801c1c; }
@@ -165,10 +165,10 @@
 
 @media (max-width: 1023.98px) {
   .webring-page {
-    padding: 0 max(16px, env(safe-area-inset-right)) calc(var(--dock-height) + 18px) max(16px, env(safe-area-inset-left));
+    padding: 0 max(16px, env(safe-area-inset-right)) calc(var(--dock-height) + var(--keyboard-inset) + 18px) max(16px, env(safe-area-inset-left));
   }
 
-  .webring-brand, .member-directory, .search-mobile {
+  .webring-brand, .member-directory {
     width: 100%;
     max-width: 52rem;
     margin-inline: auto;
@@ -178,22 +178,17 @@
   .webring-brand img { width: 160px; }
   .webring-intro, .webring-links, .ring-panel { display: none; }
   .search-mobile {
-    position: sticky;
-    top: env(safe-area-inset-top);
-    z-index: 2;
-    display: block;
-    padding-block: 10px 8px;
-    background: var(--cream);
+    max-width: 52rem;
+    margin: 8px auto 0;
   }
 
   .member-columns { margin-top: 0.35rem; font-size: 0.95rem; }
   .member-columns, .member-row { grid-template-columns: minmax(0, 1fr) 2.75rem minmax(0, 1fr); }
   .member-row { padding-block: 0.46rem; }
-  .webring-lion { opacity: 0.15; }
 
   .ring-dock {
     position: fixed;
-    inset: auto 0 0;
+    inset: auto 0 var(--keyboard-inset);
     z-index: 3;
     display: block;
     background: var(--paper);
@@ -227,7 +222,7 @@
   .ring-dock[data-open="true"] .ring-drawer { grid-template-rows: 1fr; }
   #ring-info {
     min-height: 0;
-    max-height: min(calc(75dvh - 52px), max(0px, calc(100dvh - 11rem - env(safe-area-inset-top) - env(safe-area-inset-bottom))));
+    max-height: min(calc(75dvh - 105px), max(0px, calc(100dvh - 14rem - env(safe-area-inset-top) - env(safe-area-inset-bottom))));
     overflow-y: auto;
     overscroll-behavior: contain;
   }
@@ -239,4 +234,13 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .ring-drawer { transition: grid-template-rows 230ms cubic-bezier(0.23, 1, 0.32, 1); }
+  .ring-drift { animation: ring-drift 16s ease-in-out infinite paused; }
+  .ring-drift[data-idle] { animation-play-state: running; }
+}
+
+@keyframes ring-drift {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(3px, -2px); }
+  50% { transform: translate(0, -4px); }
+  75% { transform: translate(-3px, -2px); }
 }
