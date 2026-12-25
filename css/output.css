@@ -1008,6 +1008,8 @@ video {
   .ring-dock {
     position: fixed;
     inset: auto 0 var(--keyboard-inset);
+    max-height: calc(100dvh - var(--keyboard-inset) - env(safe-area-inset-top));
+    overflow-y: auto;
     z-index: 3;
     display: block;
     background: var(--paper);
@@ -1059,7 +1061,10 @@ video {
 
   #ring-info {
     min-height: 0;
-    max-height: min(calc(75dvh - 105px), max(0px, calc(100dvh - 14rem - env(safe-area-inset-top) - env(safe-area-inset-bottom))));
+    max-height: max(
+      min(8rem, 22dvh),
+      min(calc(75dvh - 105px), calc(100dvh - 14rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)))
+    );
     overflow-y: auto;
     overscroll-behavior: contain;
   }
