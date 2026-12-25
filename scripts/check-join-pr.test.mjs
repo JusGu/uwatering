@@ -264,6 +264,28 @@ test("fails when site has no link back, icon-only link, or placeholder link", as
   });
   assert.equal(placeholder.ok, false);
   assert.match(placeholder.errors[0].message, /your-site-here/);
+
+  const commentedOut = await runJoinChecks(BASE_HTML, headHtml, {
+    fetchImpl: mockFetch({
+      "https://nolink.dev": {
+        status: 200,
+        body: `<html><!-- <a href="https://cs.uwatering.com/#nolink.dev">ring</a> --></html>`,
+      },
+    }),
+  });
+  assert.equal(commentedOut.ok, false);
+  assert.match(commentedOut.errors[0].message, /No link back/);
+
+  const lookalikeHost = await runJoinChecks(BASE_HTML, headHtml, {
+    fetchImpl: mockFetch({
+      "https://nolink.dev": {
+        status: 200,
+        body: `<a href="https://cs.uwatering.com.evil.example/#nolink.dev">fake</a>`,
+      },
+    }),
+  });
+  assert.equal(lookalikeHost.ok, false);
+  assert.match(lookalikeHost.errors[0].message, /No link back/);
 });
 
 test("skips join checks cleanly when webringData is unchanged", async () => {

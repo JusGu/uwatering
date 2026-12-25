@@ -23,7 +23,8 @@ const USER_AGENT =
   "Mozilla/5.0 (compatible; uwatering-join-check/1.0; +https://cs.uwatering.com)";
 
 const ASSET_PATH_RE = /^\/(?:icon\.[a-z0-9_-]+\.svg|webAssets\/)/i;
-const RING_URL_RE = /(?:https?:)?(?:\\\/\\\/|\/\/)cs\.uwatering\.com(?:(?:\\\/|\/)[^\s"'`<>\\)]*)?/gi;
+const RING_URL_RE =
+  /(?:https?:)?(?:\\\/\\\/|\/\/)cs\.uwatering\.com(?:(?:\\\/|\/|[?#])[^\s"'`<>\\)]*)?(?=$|[\s"'`<>\\),;])/gi;
 
 export function formatUrl(url) {
   return String(url)
@@ -466,8 +467,9 @@ export function validateEntry(entry, existingSites, line) {
 /**
  * Extracts `cs.uwatering.com` URLs from text, separating real ring links from icon-only asset URLs.
  */
-export function extractRingLinks(text) {
-  const rawMatches = text.match(RING_URL_RE) || [];
+export function extractRingLinks(text, { isHtml = false } = {}) {
+  const searchable = isHtml ? text.replace(/<!--[\s\S]*?-->/g, "") : text;
+  const rawMatches = searchable.match(RING_URL_RE) || [];
   const ringLinks = new Set();
   const iconOnlyLinks = new Set();
 
@@ -572,7 +574,7 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
       foundLinks: [],
     };
   }
-  const htmlFound = extractRingLinks(html);
+  const htmlFound = extractRingLinks(html, { isHtml: true });
   let ringLinks = [...htmlFound.ringLinks];
   let iconOnlyLinks = [...htmlFound.iconOnlyLinks];
 
