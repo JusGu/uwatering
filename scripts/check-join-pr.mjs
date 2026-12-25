@@ -750,6 +750,13 @@ export async function runJoinChecks(
   };
 }
 
+function escapeInline(value) {
+  return String(value ?? "")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/[`*_\[\]<>]/g, "")
+    .trim();
+}
+
 export function formatMarkdownReport(result) {
   if (!result.isJoinPr) {
     return `${COMMENT_MARKER}\nNo new member entry in \`webringData.sites\` — join PR checks skipped.\n`;
@@ -760,7 +767,9 @@ export function formatMarkdownReport(result) {
   if (result.ok) {
     lines.push("## Webring Join Check: Passed", "");
     for (const item of result.entryResults) {
-      const { name, website, year } = item.entry;
+      const name = escapeInline(item.entry.name);
+      const website = escapeInline(item.entry.website);
+      const year = escapeInline(item.entry.year);
       lines.push(
         `All automated checks passed for **${name}** (\`${website}\`, \`${year}\`):`,
         ""
@@ -772,7 +781,7 @@ export function formatMarkdownReport(result) {
           `- ✅ **Site reachable**: \`${website}\` returned HTTP ${item.liveResult.status}`
         );
         lines.push(
-          `- ✅ **Webring link**: Found link back to \`cs.uwatering.com\` (\`${item.liveResult.foundLinks[0]}\`)`
+          `- ✅ **Webring link**: Found link back to \`cs.uwatering.com\` (\`${escapeInline(item.liveResult.foundLinks[0])}\`)`
         );
       }
       lines.push("");
@@ -801,7 +810,7 @@ export function formatMarkdownReport(result) {
     }
 
     for (const item of result.entryResults) {
-      const label = item.entry?.name ? ` (${item.entry.name})` : "";
+      const label = item.entry?.name ? ` (${escapeInline(item.entry.name)})` : "";
       if (item.formatResult.ok) {
         lines.push(`- ✅ **Entry format**${label}: Valid \`name\`, \`website\`, and \`year\``);
       } else {
@@ -813,11 +822,11 @@ export function formatMarkdownReport(result) {
       if (item.liveResult) {
         if (item.liveResult.reachable) {
           lines.push(
-            `- ✅ **Site reachable**${label}: \`${item.entry.website}\` returned HTTP ${item.liveResult.status}`
+            `- ✅ **Site reachable**${label}: \`${escapeInline(item.entry.website)}\` returned HTTP ${item.liveResult.status}`
           );
           if (item.liveResult.hasBacklink) {
             lines.push(
-              `- ✅ **Webring link**${label}: Found \`${item.liveResult.foundLinks[0]}\``
+              `- ✅ **Webring link**${label}: Found \`${escapeInline(item.liveResult.foundLinks[0])}\``
             );
           } else {
             lines.push(

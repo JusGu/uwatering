@@ -6,7 +6,7 @@ on:
     types: [completed]
 
 permissions:
-  actions: read
+  contents: read
   pull-requests: write
 
 jobs:
@@ -15,67 +15,88 @@ jobs:
     if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - name: Download join check report
-        id: download
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          name: join-check-report
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          run-id: ${{ github.event.workflow_run.id }}
-          path: join-check-report
+      - name: Checkout trusted default branch
+        uses: actions/checkout@v4
 
-      - name: Post or update sticky PR comment
-        if: steps.download.outcome == 'success'
+      - name: Validate PR index.html with trusted script and post sticky comment
         uses: actions/github-script@v7
         with:
           script: |
-            const fs = require("node:fs");
             const path = require("node:path");
-
-            const resultPath = path.join("join-check-report", "result.json");
-            const commentPath = path.join("join-check-report", "comment.md");
-            if (!fs.existsSync(resultPath) || !fs.existsSync(commentPath)) {
-              core.info("No join check report found; skipping comment.");
-              return;
-            }
-
-            const result = JSON.parse(fs.readFileSync(resultPath, "utf8"));
-            if (!result.isJoinPr) {
-              core.info("Not a join PR; skipping comment.");
-              return;
-            }
-
-            const prNumber = Number(result.prNumber);
-            if (!Number.isInteger(prNumber) || prNumber <= 0) {
-              core.warning("Invalid PR number in join check report; skipping comment.");
-              return;
-            }
-
-            const body = fs.readFileSync(commentPath, "utf8").trim();
-            const marker = "<!-- uwatering-join-check -->";
-            if (!body.startsWith(marker)) {
-              core.warning("Report missing expected marker; skipping comment.");
-              return;
-            }
+            const { pathToFileURL } = require("node:url");
 
             const { owner, repo } = context.repo;
-            const { data: pr } = await github.rest.pulls.get({
-              owner,
-              repo,
-              pull_number: prNumber,
-            });
-            if (pr.head.sha !== context.payload.workflow_run.head_sha) {
-              core.warning(
-                `PR #${prNumber} head SHA (${pr.head.sha}) does not match workflow_run head SHA (${context.payload.workflow_run.head_sha}); skipping comment.`
-              );
+            const headSha = context.payload.workflow_run.head_sha;
+
+            let pr = null;
+            const linkedPrs = context.payload.workflow_run.pull_requests || [];
+            for (const candidate of linkedPrs) {
+              const { data } = await github.rest.pulls.get({
+                owner,
+                repo,
+                pull_number: candidate.number,
+              });
+              if (data.head.sha === headSha) {
+                pr = data;
+                break;
+              }
+            }
+
+            if (!pr) {
+              const openPrs = await github.paginate(github.rest.pulls.list, {
+                owner,
+                repo,
+                state: "open",
+                per_page: 100,
+              });
+              pr = openPrs.find((p) => p.head.sha === headSha) || null;
+            }
+
+            if (!pr) {
+              core.info(`No open PR found matching head SHA ${headSha}; skipping comment.`);
               return;
             }
 
+            async function fetchIndexHtml(fileOwner, fileRepo, ref) {
+              const { data } = await github.rest.repos.getContent({
+                owner: fileOwner,
+                repo: fileRepo,
+                path: "index.html",
+                ref,
+              });
+              if (!data || Array.isArray(data) || !data.content) {
+                throw new Error(`Could not read index.html at ${fileOwner}/${fileRepo}@${ref}`);
+              }
+              return Buffer.from(data.content, "base64").toString("utf8");
+            }
+
+            const headOwner = pr.head.repo?.owner?.login || owner;
+            const headRepo = pr.head.repo?.name || repo;
+            const [baseHtml, headHtml] = await Promise.all([
+              fetchIndexHtml(owner, repo, pr.base.sha),
+              fetchIndexHtml(headOwner, headRepo, pr.head.sha),
+            ]);
+
+            const checkerUrl = pathToFileURL(
+              path.resolve("scripts/check-join-pr.mjs")
+            ).href;
+            const {
+              COMMENT_MARKER,
+              runJoinChecks,
+              formatMarkdownReport,
+            } = await import(checkerUrl);
+
+            const result = await runJoinChecks(baseHtml, headHtml);
+            if (!result.isJoinPr) {
+              core.info(`PR #${pr.number} is not a join PR; skipping comment.`);
+              return;
+            }
+
+            const body = formatMarkdownReport(result).trim();
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner,
               repo,
-              issue_number: prNumber,
+              issue_number: pr.number,
               per_page: 100,
             });
 
@@ -83,7 +104,7 @@ jobs:
               (c) =>
                 c.user?.type === "Bot" &&
                 typeof c.body === "string" &&
-                c.body.includes(marker)
+                c.body.includes(COMMENT_MARKER)
             );
 
             if (existing) {
@@ -93,13 +114,13 @@ jobs:
                 comment_id: existing.id,
                 body,
               });
-              core.info(`Updated existing join check comment #${existing.id} on PR #${prNumber}.`);
+              core.info(`Updated existing join check comment #${existing.id} on PR #${pr.number}.`);
             } else {
               await github.rest.issues.createComment({
                 owner,
                 repo,
-                issue_number: prNumber,
+                issue_number: pr.number,
                 body,
               });
-              core.info(`Created join check comment on PR #${prNumber}.`);
+              core.info(`Created join check comment on PR #${pr.number}.`);
             }
