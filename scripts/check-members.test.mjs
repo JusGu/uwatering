@@ -69,6 +69,14 @@ test('checks rendered links, retries problems, and preserves member order', asyn
       case '/popup':
         response.end('<a href="https://cs.uwatering.com/popup#member" target="_blank">Ring</a>');
         break;
+      case '/collapsed-menu':
+        response.end('<button aria-label="CS Webring" aria-expanded="false" aria-haspopup="true">Ring</button>'
+          + '<div hidden><a href="https://cs.uwatering.com/collapsed-menu">Ring</a></div>'
+          + '<script>document.querySelector("button").onclick = (event) => {'
+          + 'event.target.setAttribute("aria-expanded", "true");'
+          + 'document.querySelector("div").hidden = false;'
+          + '};</script>');
+        break;
       case '/covered':
         response.end('<a style="position:absolute;top:30px;left:20px" href="https://cs.uwatering.com/covered">Ring</a>'
           + '<div style="position:absolute;inset:0;background:white"></div>');
@@ -101,7 +109,7 @@ test('checks rendered links, retries problems, and preserves member order', asyn
     },
   };
   const members = ['rendered', 'frame', 'retry', 'down', 'network-error', 'missing', 'menu', 'blocked',
-    'popup', 'covered', 'wrong-destination'].map((name) => ({
+    'popup', 'covered', 'wrong-destination', 'collapsed-menu'].map((name) => ({
     name,
     website: 'http://127.0.0.1:' + server.address().port + '/' + name,
   }));
@@ -119,6 +127,7 @@ test('checks rendered links, retries problems, and preserves member order', asyn
     ['popup', 'healthy'],
     ['covered', 'healthy'],
     ['wrong-destination', 'unverified'],
+    ['collapsed-menu', 'healthy'],
   ]);
   assert.equal(results[3].reason, 'HTTP 404');
   assert.match(results[4].reason, /net::ERR_/);
@@ -129,6 +138,8 @@ test('checks rendered links, retries problems, and preserves member order', asyn
   assert.equal(ringVisits.get('/popup'), 1);
   assert.equal(ringVisits.get('/covered'), 1);
   assert.equal(ringVisits.get('/wrong'), 2);
+  assert.equal(visits.get('/collapsed-menu'), 1);
+  assert.equal(ringVisits.get('/collapsed-menu'), 1);
 });
 
 test('times out unresponsive frame evaluations and safely closes both attempts', { timeout: 2_000 }, async () => {

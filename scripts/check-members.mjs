@@ -161,6 +161,14 @@ async function checkOnce(browser, website, { navigationTimeout, hydrationTimeout
       }
       if (inspection.links.length > 0) {
         if (await confirmRingLink(page, inspection.links)) return { status: 'healthy' };
+        if (!openedMenu && !page.isClosed()) {
+          const menu = await beforeDeadline(openRingMenu(page, hydrationTimeout), hydrationTimeout);
+          if (menu === true) {
+            const refreshed = await beforeDeadline(inspectFrames(page), hydrationTimeout);
+            if (refreshed !== 'timeout' && !refreshed.blocked && refreshed.links.length > 0
+              && await confirmRingLink(page, refreshed.links)) return { status: 'healthy' };
+          }
+        }
         return { status: 'unverified', reason: 'Found a webring link but could not confirm navigation to the ring' };
       }
       remaining = deadline - performance.now();
