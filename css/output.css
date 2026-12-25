@@ -969,6 +969,16 @@ video {
     padding: 0 max(16px, env(safe-area-inset-right)) calc(var(--dock-height) + var(--keyboard-inset) + 18px) max(16px, env(safe-area-inset-left));
   }
 
+  .webring-page::after {
+    content: "";
+    position: fixed;
+    inset: auto 0 0;
+    height: var(--keyboard-inset);
+    z-index: 2;
+    background: var(--paper);
+    pointer-events: none;
+  }
+
   .webring-brand, .member-directory {
     width: 100%;
     max-width: 52rem;
@@ -989,7 +999,7 @@ video {
 
   .search-mobile {
     max-width: 52rem;
-    margin: 8px auto 0;
+    margin: 0 auto 8px;
   }
 
   .member-columns {
