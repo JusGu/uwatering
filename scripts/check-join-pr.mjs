@@ -673,6 +673,25 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
   let ringLinks = [...htmlFound.ringLinks];
   let iconOnlyLinks = [...htmlFound.iconOnlyLinks];
 
+  // If 2xx HTML is a genuine bot-protection interstitial (e.g. Anubis/Cloudflare/Vercel),
+  // return a soft unverified warning immediately without scanning challenge scripts.
+  if (ringLinks.length === 0) {
+    const challenge = detectBotChallenge(response.status, response.headers, html);
+    if (challenge) {
+      return {
+        reachable: true,
+        unverified: true,
+        unverifiedReason: `Could not automatically verify \`${escapeInline(finalUrl)}\` (${escapeInline(challenge)}) — a maintainer will check manually.`,
+        status: response.status,
+        finalUrl,
+        reachableError: null,
+        hasBacklink: false,
+        backlinkError: null,
+        foundLinks: [],
+      };
+    }
+  }
+
   // If not found in initial HTML, BFS same-origin JS bundles & code-split chunks
   // (React/Vite/SvelteKit/Vue/Next.js SPAs).
   if (ringLinks.length === 0) {
@@ -724,21 +743,6 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
   iconOnlyLinks = [...new Set(iconOnlyLinks)];
 
   if (ringLinks.length === 0) {
-    const challenge = detectBotChallenge(response.status, response.headers, html);
-    if (challenge) {
-      return {
-        reachable: true,
-        unverified: true,
-        unverifiedReason: `Could not automatically verify \`${escapeInline(finalUrl)}\` (${escapeInline(challenge)}) — a maintainer will check manually.`,
-        status: response.status,
-        finalUrl,
-        reachableError: null,
-        hasBacklink: false,
-        backlinkError: null,
-        foundLinks: [],
-      };
-    }
-
     const iconHint =
       iconOnlyLinks.length > 0
         ? " Found the webring icon image, but no clickable link to `https://cs.uwatering.com`."
