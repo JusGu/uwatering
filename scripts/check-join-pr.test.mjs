@@ -1,0 +1,252 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  formatMarkdownReport,
+  parseWebringData,
+  runJoinChecks,
+} from "./check-join-pr.mjs";
+
+const BASE_HTML = `<!DOCTYPE html>
+<html>
+<head>
+  <script>
+    const webringData = {
+      "sites": [
+        {
+          "name": "Justin Gu",
+          "year": 2026,
+          "website": "https://justin.run"
+        },
+        {
+          "name": "Andy He",
+          "website": "https://andyhe.ca",
+          "year": "2030"
+        }
+        // ↑ ADD YOUR SITE ABOVE ↑
+        // https://github.com/JusGu/uwatering
+      ]
+    };
+  </script>
+</head>
+<body></body>
+</html>
+`;
+
+function appendEntry(baseHtml, entryJson, { belowMarker = false, comma = true } = {}) {
+  const marker = "        // ↑ ADD YOUR SITE ABOVE ↑";
+  if (belowMarker) {
+    return baseHtml.replace(
+      "        // https://github.com/JusGu/uwatering",
+      `        // https://github.com/JusGu/uwatering\n        ,${entryJson}`
+    );
+  }
+  return baseHtml.replace(
+    `        }\n${marker}`,
+    `        }${comma ? "," : ""}\n${entryJson}\n${marker}`
+  );
+}
+
+function mockFetch(routes) {
+  return async (url) => {
+    const key = String(url);
+    if (!(key in routes)) {
+      throw new Error(`ENOTFOUND ${key}`);
+    }
+    const route = routes[key];
+    if (route instanceof Error) throw route;
+    const status = route.status ?? 200;
+    const body = route.body ?? "";
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      statusText: route.statusText ?? (status === 200 ? "OK" : "Error"),
+      url: route.finalUrl ?? key,
+      headers: new Headers(route.headers ?? {}),
+      text: async () => body,
+    };
+  };
+}
+
+test("passes on a valid entry with SSR webring link", async () => {
+  const headHtml = appendEntry(
+    BASE_HTML,
+    `        {\n          "name": "Alice Chen",\n          "website": "https://alicechen.dev",\n          "year": "2028"\n        }`
+  );
+  const fetchImpl = mockFetch({
+    "https://alicechen.dev": {
+      status: 200,
+      body: `<html><footer><a href="https://cs.uwatering.com/#alicechen.dev">CS Webring</a></footer></html>`,
+    },
+  });
+
+  const result = await runJoinChecks(BASE_HTML, headHtml, { fetchImpl });
+  assert.equal(result.ok, true);
+  assert.equal(result.isJoinPr, true);
+  assert.equal(result.errors.length, 0);
+  const report = formatMarkdownReport(result);
+  assert.match(report, /Webring Join Check: Passed/);
+  assert.match(report, /Alice Chen/);
+});
+
+test("passes on a valid entry with client-rendered SPA JS bundle backlink", async () => {
+  const headHtml = appendEntry(
+    BASE_HTML,
+    `        {\n          "name": "Bob Li",\n          "website": "https://bobli.dev",\n          "year": "2029"\n        }`
+  );
+  const fetchImpl = mockFetch({
+    "https://bobli.dev": {
+      status: 200,
+      body: `<html><head><script type="module" src="/assets/index.js"></script></head><body><div id="root"></div></body></html>`,
+    },
+    "https://bobli.dev/assets/index.js": {
+      status: 200,
+      body: `const link = "https://cs.uwatering.com/#bobli.dev?nav=next";`,
+    },
+  });
+
+  const result = await runJoinChecks(BASE_HTML, headHtml, { fetchImpl });
+  assert.equal(result.ok, true);
+  assert.equal(result.entryResults[0].liveResult.hasBacklink, true);
+});
+
+test("fails on malformed JSON syntax (missing comma)", async () => {
+  const headHtml = appendEntry(
+    BASE_HTML,
+    `        {\n          "name": "Alice Chen",\n          "website": "https://alicechen.dev",\n          "year": "2028"\n        }`,
+    { comma: false }
+  );
+
+  const result = await runJoinChecks(BASE_HTML, headHtml, { skipNetwork: true });
+  assert.equal(result.ok, false);
+  assert.equal(result.isJoinPr, true);
+  assert.match(result.errors[0].message, /Invalid syntax/);
+});
+
+test("fails on misplaced entry (inserted at top instead of bottom)", async () => {
+  const headHtml = BASE_HTML.replace(
+    `      "sites": [\n`,
+    `      "sites": [\n        {\n          "name": "Early Bird",\n          "website": "https://earlybird.dev",\n          "year": "2028"\n        },\n`
+  );
+  const fetchImpl = mockFetch({
+    "https://earlybird.dev": {
+      status: 200,
+      body: `<a href="https://cs.uwatering.com/#earlybird.dev">ring</a>`,
+    },
+  });
+
+  const result = await runJoinChecks(BASE_HTML, headHtml, { fetchImpl });
+  assert.equal(result.ok, false);
+  assert.equal(result.placementOk, false);
+  assert.match(result.errors[0].message, /bottom/);
+});
+
+test("fails on entry added below ADD YOUR SITE ABOVE marker", async () => {
+  const headHtml = appendEntry(
+    BASE_HTML,
+    `        {\n          "name": "Below Marker",\n          "website": "https://below.dev",\n          "year": "2028"\n        }`,
+    { belowMarker: true }
+  );
+
+  const result = await runJoinChecks(BASE_HTML, headHtml, { skipNetwork: true });
+  assert.equal(result.ok, false);
+  assert.match(result.errors[0].message, /below/);
+});
+
+test("fails when existing member entry is modified", async () => {
+  const headHtml = appendEntry(
+    BASE_HTML.replace("Justin Gu", "Someone Else"),
+    `        {\n          "name": "Alice Chen",\n          "website": "https://alicechen.dev",\n          "year": "2028"\n        }`
+  );
+
+  const result = await runJoinChecks(BASE_HTML, headHtml, { skipNetwork: true });
+  assert.equal(result.ok, false);
+  assert.match(result.errors[0].message, /modified or removed/);
+});
+
+test("fails on invalid fields and duplicate URL", async () => {
+  const headHtml = appendEntry(
+    BASE_HTML,
+    `        {\n          "name": "Your Name",\n          "website": "https://www.justin.run/",\n          "year": "20XX",\n          "url": "extra"\n        }`
+  );
+
+  const result = await runJoinChecks(BASE_HTML, headHtml, { skipNetwork: true });
+  assert.equal(result.ok, false);
+  const messages = result.errors.map((e) => e.message).join("\n");
+  assert.match(messages, /Unexpected field/);
+  assert.match(messages, /placeholder/);
+  assert.match(messages, /Invalid `year`/);
+  assert.match(messages, /Duplicate website/);
+});
+
+test("fails when site returns HTTP 404 or fails to load", async () => {
+  const headHtml = appendEntry(
+    BASE_HTML,
+    `        {\n          "name": "Broken Site",\n          "website": "https://broken.example.org",\n          "year": "2028"\n        }`
+  );
+
+  const res404 = await runJoinChecks(BASE_HTML, headHtml, {
+    fetchImpl: mockFetch({
+      "https://broken.example.org": { status: 404, statusText: "Not Found" },
+    }),
+  });
+  assert.equal(res404.ok, false);
+  assert.match(res404.errors[0].message, /HTTP 404/);
+
+  const resNet = await runJoinChecks(BASE_HTML, headHtml, {
+    fetchImpl: mockFetch({}),
+  });
+  assert.equal(resNet.ok, false);
+  assert.match(resNet.errors[0].message, /Could not load/);
+});
+
+test("fails when site has no link back, icon-only link, or placeholder link", async () => {
+  const headHtml = appendEntry(
+    BASE_HTML,
+    `        {\n          "name": "No Link",\n          "website": "https://nolink.dev",\n          "year": "2028"\n        }`
+  );
+
+  const noLink = await runJoinChecks(BASE_HTML, headHtml, {
+    fetchImpl: mockFetch({
+      "https://nolink.dev": { status: 200, body: "<html><body>Hello</body></html>" },
+    }),
+  });
+  assert.equal(noLink.ok, false);
+  assert.match(noLink.errors[0].message, /No link back/);
+
+  const iconOnly = await runJoinChecks(BASE_HTML, headHtml, {
+    fetchImpl: mockFetch({
+      "https://nolink.dev": {
+        status: 200,
+        body: `<img src="https://cs.uwatering.com/icon.black.svg" />`,
+      },
+    }),
+  });
+  assert.equal(iconOnly.ok, false);
+  assert.match(iconOnly.errors[0].message, /icon image, but no clickable link/);
+
+  const placeholder = await runJoinChecks(BASE_HTML, headHtml, {
+    fetchImpl: mockFetch({
+      "https://nolink.dev": {
+        status: 200,
+        body: `<a href="https://cs.uwatering.com/#your-site-here">ring</a>`,
+      },
+    }),
+  });
+  assert.equal(placeholder.ok, false);
+  assert.match(placeholder.errors[0].message, /your-site-here/);
+});
+
+test("skips join checks cleanly when webringData is unchanged", async () => {
+  const headHtml = BASE_HTML.replace("<body></body>", "<body><p>Bugfix</p></body>");
+  const result = await runJoinChecks(BASE_HTML, headHtml, { skipNetwork: true });
+  assert.equal(result.ok, true);
+  assert.equal(result.isJoinPr, false);
+});
+
+test("parses current repo index.html cleanly", async () => {
+  const fs = await import("node:fs");
+  const html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const parsed = parseWebringData(html);
+  assert.equal(parsed.ok, true);
+  assert.ok(parsed.sites.length > 100);
+});

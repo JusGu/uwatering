@@ -1,0 +1,884 @@
+#!/usr/bin/env node
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const COMMENT_MARKER = "<!-- uwatering-join-check -->";
+const EXPECTED_KEYS = new Set(["name", "website", "year"]);
+const PLACEHOLDER_NAMES = new Set(["your name", "name", "test", "example"]);
+const PLACEHOLDER_HOSTS = new Set([
+  "your-website.com",
+  "your-site-here",
+  "example.com",
+  "localhost",
+  "127.0.0.1",
+]);
+
+const REQUEST_TIMEOUT_MS = 15_000;
+const SCRIPT_TIMEOUT_MS = 10_000;
+const MAX_SCRIPTS_TO_INSPECT = 10;
+const MAX_SCRIPT_BYTES = 2 * 1024 * 1024;
+const USER_AGENT =
+  "Mozilla/5.0 (compatible; uwatering-join-check/1.0; +https://cs.uwatering.com)";
+
+const ASSET_PATH_RE = /^\/(?:icon\.[a-z0-9_-]+\.svg|webAssets\/)/i;
+const RING_URL_RE = /(?:https?:)?(?:\\\/\\\/|\/\/)cs\.uwatering\.com(?:(?:\\\/|\/)[^\s"'`<>\\)]*)?/gi;
+
+export function formatUrl(url) {
+  return String(url)
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\/(www\.)?/, "")
+    .replace(/\/+$/, "")
+    .replace(/^www\./, "");
+}
+
+function lineNumberAt(text, index) {
+  let line = 1;
+  for (let i = 0; i < index && i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) line++;
+  }
+  return line;
+}
+
+/**
+ * Safely parses `const webringData = { ... };` from index.html without eval.
+ * Preserves line numbers so syntax errors point to the exact line in index.html.
+ */
+export function parseWebringData(html) {
+  const match = html.match(/const\s+webringData\s*=\s*(\{[\s\S]*?\})\s*;/);
+  if (!match) {
+    return {
+      ok: false,
+      error: "Could not find `const webringData = { ... };` in `index.html`.",
+      line: 1,
+    };
+  }
+
+  const rawObject = match[1];
+  const objectStartIndex = match.index + match[0].indexOf(rawObject);
+  const startLine = lineNumberAt(html, objectStartIndex);
+
+  // Replace full-line // comments with spaces to preserve line numbers and offsets.
+  const withoutComments = rawObject.replace(
+    /^([ \t]*)\/\/.*$/gm,
+    (full, indent) => indent + " ".repeat(full.length - indent.length)
+  );
+
+  // Allow trailing commas before ] or } (valid in JS, invalid in strict JSON).
+  const jsonText = withoutComments.replace(/,(\s*[\]}])/g, " $1");
+
+  let data;
+  try {
+    data = JSON.parse(jsonText);
+  } catch (err) {
+    let errorLine = startLine;
+    const lineColMatch = err.message.match(/line\s+(\d+)/i);
+    const posMatch = err.message.match(/position\s+(\d+)/i);
+    if (lineColMatch) {
+      errorLine = startLine + Number(lineColMatch[1]) - 1;
+    } else if (posMatch) {
+      errorLine = startLine + lineNumberAt(jsonText, Number(posMatch[1])) - 1;
+    }
+    return {
+      ok: false,
+      error:
+        `Invalid syntax in \`webringData\` near line ${errorLine}: ${err.message}. ` +
+        `Check for a missing comma after the previous entry's \`}\`, unquoted keys, or mismatched quotes.`,
+      line: errorLine,
+    };
+  }
+
+  if (!data || !Array.isArray(data.sites)) {
+    return {
+      ok: false,
+      error: "`webringData.sites` must be an array in `index.html`.",
+      line: startLine,
+    };
+  }
+
+  const markerMatch = rawObject.match(/\/\/\s*↑\s*ADD YOUR SITE ABOVE\s*↑/);
+  const markerIndex = markerMatch ? markerMatch.index : -1;
+  const markerLine =
+    markerIndex >= 0 ? startLine + lineNumberAt(rawObject, markerIndex) - 1 : null;
+
+  // Locate approximate line number for each site entry in rawObject.
+  const entryLines = [];
+  const sitesArrayMatch = rawObject.match(/"sites"\s*:\s*\[/);
+  if (sitesArrayMatch) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    const scanStart = sitesArrayMatch.index + sitesArrayMatch[0].length;
+    for (let i = scanStart; i < rawObject.length; i++) {
+      const ch = rawObject[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === "/" && rawObject[i + 1] === "/") {
+        const nl = rawObject.indexOf("\n", i);
+        i = nl === -1 ? rawObject.length : nl;
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === "{") {
+        if (depth === 0) {
+          entryLines.push(startLine + lineNumberAt(rawObject, i) - 1);
+        }
+        depth++;
+      } else if (ch === "}") {
+        depth--;
+      } else if (ch === "]" && depth === 0) {
+        break;
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    sites: data.sites,
+    startLine,
+    markerLine,
+    entryLines,
+  };
+}
+
+function entriesEqual(a, b) {
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  return (
+    a.name === b.name &&
+    a.website === b.website &&
+    String(a.year) === String(b.year) &&
+    Object.keys(a).length === Object.keys(b).length
+  );
+}
+
+/**
+ * Compares base and head `webringData.sites` to determine added entries and
+ * verify placement at the bottom without altering existing entries.
+ */
+export function diffSites(baseParsed, headParsed) {
+  const baseSites = baseParsed.sites;
+  const headSites = headParsed.sites;
+
+  if (
+    baseSites.length === headSites.length &&
+    baseSites.every((s, i) => entriesEqual(s, headSites[i]))
+  ) {
+    return {
+      isJoinPr: false,
+      added: [],
+      placementOk: true,
+      placementErrors: [],
+    };
+  }
+
+  // Fast path: all base entries intact in order at the top, new entries appended at bottom.
+  if (
+    headSites.length > baseSites.length &&
+    baseSites.every((s, i) => entriesEqual(s, headSites[i]))
+  ) {
+    const added = headSites.slice(baseSites.length).map((entry, offset) => {
+      const idx = baseSites.length + offset;
+      return {
+        entry,
+        index: idx,
+        line: headParsed.entryLines[idx] ?? headParsed.startLine,
+      };
+    });
+
+    const placementErrors = [];
+    if (headParsed.markerLine !== null) {
+      for (const item of added) {
+        if (item.line > headParsed.markerLine) {
+          placementErrors.push({
+            message:
+              "Entry was added below `// ↑ ADD YOUR SITE ABOVE ↑`. Please place it right above that comment.",
+            line: item.line,
+          });
+        }
+      }
+    }
+
+    return {
+      isJoinPr: true,
+      added,
+      placementOk: placementErrors.length === 0,
+      placementErrors,
+    };
+  }
+
+  // Slower path: find which entries are new vs modified/removed/misplaced.
+  const baseKeySet = new Set(
+    baseSites.map((s) => JSON.stringify([s?.name, s?.website, String(s?.year)]))
+  );
+  const headKeySet = new Set(
+    headSites.map((s) => JSON.stringify([s?.name, s?.website, String(s?.year)]))
+  );
+
+  const added = [];
+  for (let i = 0; i < headSites.length; i++) {
+    const s = headSites[i];
+    const key = JSON.stringify([s?.name, s?.website, String(s?.year)]);
+    if (!baseKeySet.has(key)) {
+      added.push({
+        entry: s,
+        index: i,
+        line: headParsed.entryLines[i] ?? headParsed.startLine,
+      });
+    }
+  }
+
+  // If no new entries were added (e.g. a maintainer PR removing broken sites), skip join checks.
+  if (added.length === 0) {
+    return {
+      isJoinPr: false,
+      added: [],
+      placementOk: true,
+      placementErrors: [],
+    };
+  }
+
+  const placementErrors = [];
+
+  // Check if all base entries still exist in order, meaning new entries were inserted above the bottom.
+  const remainingHead = headSites.filter(
+    (_, i) => !added.some((a) => a.index === i)
+  );
+  const baseIntact =
+    remainingHead.length === baseSites.length &&
+    baseSites.every((s, i) => entriesEqual(s, remainingHead[i]));
+
+  if (baseIntact) {
+    for (const item of added) {
+      if (item.index < baseSites.length) {
+        placementErrors.push({
+          message:
+            `Entry must be added at the **bottom** of \`webringData.sites\` ` +
+            `(right above \`// ↑ ADD YOUR SITE ABOVE ↑\`), not at position ${item.index + 1}.`,
+          line: item.line,
+        });
+      }
+    }
+  } else {
+    const missingFromHead = baseSites.filter(
+      (s) => !headKeySet.has(JSON.stringify([s?.name, s?.website, String(s?.year)]))
+    );
+    if (missingFromHead.length > 0) {
+      const names = missingFromHead
+        .slice(0, 3)
+        .map((s) => `\`${s?.name ?? "unknown"}\``)
+        .join(", ");
+      placementErrors.push({
+        message:
+          `Existing member ${missingFromHead.length === 1 ? "entry was" : "entries were"} modified or removed (${names}). ` +
+          `Join PRs should only append your own entry to the bottom of \`webringData.sites\`.`,
+        line: added[0]?.line ?? headParsed.startLine,
+      });
+    } else {
+      placementErrors.push({
+        message:
+          "Existing entries in `webringData.sites` were reordered. Only append your entry at the bottom of the list.",
+        line: added[0]?.line ?? headParsed.startLine,
+      });
+    }
+  }
+
+  if (headParsed.markerLine !== null) {
+    for (const item of added) {
+      if (item.line > headParsed.markerLine) {
+        placementErrors.push({
+          message:
+            "Entry was added below `// ↑ ADD YOUR SITE ABOVE ↑`. Please place it right above that comment.",
+          line: item.line,
+        });
+      }
+    }
+  }
+
+  return {
+    isJoinPr: true,
+    added,
+    placementOk: placementErrors.length === 0,
+    placementErrors,
+  };
+}
+
+/**
+ * Validates a single new entry's schema, fields, URL syntax, and duplicate status.
+ */
+export function validateEntry(entry, existingSites, line) {
+  const errors = [];
+
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+    return {
+      ok: false,
+      errors: [{ message: "Entry must be a JSON object with `name`, `website`, and `year`.", line }],
+      normalizedUrl: null,
+    };
+  }
+
+  const keys = Object.keys(entry);
+  const extraKeys = keys.filter((k) => !EXPECTED_KEYS.has(k));
+  if (extraKeys.length > 0) {
+    errors.push({
+      message: `Unexpected field(s): ${extraKeys.map((k) => `\`${k}\``).join(", ")}. Expected only \`name\`, \`website\`, and \`year\`.`,
+      line,
+    });
+  }
+
+  // Name validation
+  if (typeof entry.name !== "string" || entry.name.trim().length === 0) {
+    errors.push({
+      message: "Missing or empty `name` field (must be a non-empty string).",
+      line,
+    });
+  } else if (PLACEHOLDER_NAMES.has(entry.name.trim().toLowerCase())) {
+    errors.push({
+      message: `\`name\` looks like a placeholder (\`${entry.name}\`). Replace it with your actual name.`,
+      line,
+    });
+  }
+
+  // Year validation (accepts 4-digit string like "2028" or 4-digit integer like 2028)
+  const maxYear = new Date().getUTCFullYear() + 10;
+  const yearVal = entry.year;
+  const yearStr =
+    typeof yearVal === "number" && Number.isInteger(yearVal)
+      ? String(yearVal)
+      : typeof yearVal === "string"
+        ? yearVal.trim()
+        : null;
+
+  if (!yearStr || !/^\d{4}$/.test(yearStr)) {
+    errors.push({
+      message: `Invalid \`year\` (\`${String(yearVal)}\`). Must be a 4-digit graduation year like \`"2028"\`.`,
+      line,
+    });
+  } else {
+    const yearNum = Number(yearStr);
+    if (yearNum < 1960 || yearNum > maxYear) {
+      errors.push({
+        message: `\`year\` (\`${yearStr}\`) is out of range (expected between 1960 and ${maxYear}).`,
+        line,
+      });
+    }
+  }
+
+  // Website validation
+  let normalizedUrl = null;
+  if (typeof entry.website !== "string" || entry.website.trim().length === 0) {
+    errors.push({
+      message: "Missing or empty `website` field (must be a full `https://` URL).",
+      line,
+    });
+  } else {
+    const rawUrl = entry.website.trim();
+    if (!/^https?:\/\//i.test(rawUrl)) {
+      errors.push({
+        message: `\`website\` (\`${rawUrl}\`) must start with \`https://\` (or \`http://\`).`,
+        line,
+      });
+    } else {
+      let parsedUrl;
+      try {
+        parsedUrl = new URL(rawUrl);
+      } catch {
+        errors.push({
+          message: `\`website\` (\`${rawUrl}\`) is not a valid URL.`,
+          line,
+        });
+      }
+      if (parsedUrl) {
+        const host = parsedUrl.hostname.toLowerCase();
+        if (!host.includes(".") || PLACEHOLDER_HOSTS.has(host)) {
+          errors.push({
+            message: `\`website\` (\`${rawUrl}\`) must use your real public domain (not \`${host}\`).`,
+            line,
+          });
+        } else {
+          normalizedUrl = formatUrl(rawUrl);
+          const dup = existingSites.find(
+            (s) => s?.website && formatUrl(s.website) === normalizedUrl
+          );
+          if (dup) {
+            errors.push({
+              message: `Duplicate website: \`${rawUrl}\` is already in the webring under \`${dup.name}\` (\`${dup.website}\`).`,
+              line,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    normalizedUrl,
+  };
+}
+
+/**
+ * Extracts `cs.uwatering.com` URLs from text, separating real ring links from icon-only asset URLs.
+ */
+export function extractRingLinks(text) {
+  const rawMatches = text.match(RING_URL_RE) || [];
+  const ringLinks = new Set();
+  const iconOnlyLinks = new Set();
+
+  for (const raw of rawMatches) {
+    const cleaned = raw.replace(/\\\//g, "/").replace(/[),.;]+$/, "");
+    const pathPart = cleaned.replace(/^(?:https?:)?\/\/cs\.uwatering\.com/i, "");
+    if (ASSET_PATH_RE.test(pathPart)) {
+      iconOnlyLinks.add(cleaned);
+    } else {
+      ringLinks.add(cleaned);
+    }
+  }
+
+  return {
+    ringLinks: [...ringLinks],
+    iconOnlyLinks: [...iconOnlyLinks],
+  };
+}
+
+function extractSameOriginScriptUrls(html, pageUrl) {
+  const origin = new URL(pageUrl).origin;
+  const urls = new Set();
+
+  const patterns = [
+    /<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/gi,
+    /<link\b[^>]*\brel=["']modulepreload["'][^>]*\bhref=["']([^"']+)["'][^>]*>/gi,
+    /<link\b[^>]*\bhref=["']([^"']+)["'][^>]*\brel=["']modulepreload["'][^>]*>/gi,
+  ];
+
+  for (const re of patterns) {
+    for (const m of html.matchAll(re)) {
+      try {
+        const resolved = new URL(m[1], pageUrl);
+        if (
+          (resolved.protocol === "http:" || resolved.protocol === "https:") &&
+          resolved.origin === origin
+        ) {
+          urls.add(resolved.href);
+        }
+      } catch {
+        // Ignore malformed script URLs.
+      }
+    }
+  }
+
+  return [...urls].slice(0, MAX_SCRIPTS_TO_INSPECT);
+}
+
+/**
+ * Checks that `websiteUrl` responds with HTTP 2xx and contains a link back to `cs.uwatering.com`
+ * (searching raw HTML first, then same-origin JS bundles for client-rendered SPAs).
+ */
+export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
+  let response;
+  try {
+    response = await fetchImpl(websiteUrl, {
+      redirect: "follow",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      headers: {
+        "User-Agent": USER_AGENT,
+        Accept: "text/html,application/xhtml+xml,*/*;q=0.8",
+      },
+    });
+  } catch (err) {
+    const reason = err?.cause?.code || err?.name || err?.message || "network error";
+    return {
+      reachable: false,
+      status: null,
+      finalUrl: websiteUrl,
+      reachableError: `Could not load \`${websiteUrl}\` (${reason}). Make sure your site is deployed and publicly accessible.`,
+      hasBacklink: false,
+      backlinkError: null,
+      foundLinks: [],
+    };
+  }
+
+  const finalUrl = response.url || websiteUrl;
+  if (!response.ok) {
+    return {
+      reachable: false,
+      status: response.status,
+      finalUrl,
+      reachableError: `\`${websiteUrl}\` returned HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}. Your site must load with an HTTP 2xx status.`,
+      hasBacklink: false,
+      backlinkError: null,
+      foundLinks: [],
+    };
+  }
+
+  const html = await response.text();
+  const htmlFound = extractRingLinks(html);
+  let ringLinks = [...htmlFound.ringLinks];
+  let iconOnlyLinks = [...htmlFound.iconOnlyLinks];
+
+  // If not found in initial HTML, inspect same-origin JS bundles (React/Vite/Vue/Svelte SPAs).
+  if (ringLinks.length === 0) {
+    const scriptUrls = extractSameOriginScriptUrls(html, finalUrl);
+    for (const scriptUrl of scriptUrls) {
+      try {
+        const sRes = await fetchImpl(scriptUrl, {
+          redirect: "follow",
+          signal: AbortSignal.timeout(SCRIPT_TIMEOUT_MS),
+          headers: { "User-Agent": USER_AGENT },
+        });
+        if (!sRes.ok) continue;
+        const contentLen = Number(sRes.headers.get("content-length") || 0);
+        if (contentLen > MAX_SCRIPT_BYTES) continue;
+        const jsText = await sRes.text();
+        if (jsText.length > MAX_SCRIPT_BYTES) continue;
+        const jsFound = extractRingLinks(jsText);
+        ringLinks.push(...jsFound.ringLinks);
+        iconOnlyLinks.push(...jsFound.iconOnlyLinks);
+        if (ringLinks.length > 0) break;
+      } catch {
+        // Ignore individual script fetch failures and continue checking others.
+      }
+    }
+  }
+
+  ringLinks = [...new Set(ringLinks)];
+  iconOnlyLinks = [...new Set(iconOnlyLinks)];
+
+  if (ringLinks.length === 0) {
+    const iconHint =
+      iconOnlyLinks.length > 0
+        ? " Found the webring icon image, but no clickable link to `https://cs.uwatering.com`."
+        : "";
+    return {
+      reachable: true,
+      status: response.status,
+      finalUrl,
+      reachableError: null,
+      hasBacklink: false,
+      backlinkError:
+        `No link back to \`https://cs.uwatering.com\` found on \`${finalUrl}\`.${iconHint} ` +
+        `Add the webring widget (see the [widget template](https://github.com/JusGu/uwatering#widget-template)) before merging.`,
+      foundLinks: [],
+    };
+  }
+
+  const nonPlaceholderLinks = ringLinks.filter(
+    (link) => !/your-site-here/i.test(link)
+  );
+  if (nonPlaceholderLinks.length === 0) {
+    return {
+      reachable: true,
+      status: response.status,
+      finalUrl,
+      reachableError: null,
+      hasBacklink: false,
+      backlinkError:
+        `Found a webring link (\`${ringLinks[0]}\`), but it still contains the placeholder \`your-site-here\`. ` +
+        `Replace \`your-site-here\` with your actual site URL.`,
+      foundLinks: ringLinks,
+    };
+  }
+
+  return {
+    reachable: true,
+    status: response.status,
+    finalUrl,
+    reachableError: null,
+    hasBacklink: true,
+    backlinkError: null,
+    foundLinks: nonPlaceholderLinks,
+  };
+}
+
+/**
+ * Runs all join PR checks against base and head `index.html` strings.
+ */
+export async function runJoinChecks(
+  baseHtml,
+  headHtml,
+  { skipNetwork = false, fetchImpl = fetch } = {}
+) {
+  const baseParsed = parseWebringData(baseHtml);
+  if (!baseParsed.ok) {
+    return {
+      ok: false,
+      isJoinPr: true,
+      summary: `Base \`index.html\` could not be parsed: ${baseParsed.error}`,
+      errors: [{ check: "Parse", message: baseParsed.error, line: baseParsed.line }],
+      entryResults: [],
+    };
+  }
+
+  const headParsed = parseWebringData(headHtml);
+  if (!headParsed.ok) {
+    return {
+      ok: false,
+      isJoinPr: true,
+      summary: headParsed.error,
+      errors: [{ check: "Entry format", message: headParsed.error, line: headParsed.line }],
+      entryResults: [],
+    };
+  }
+
+  const diff = diffSites(baseParsed, headParsed);
+  if (!diff.isJoinPr) {
+    return {
+      ok: true,
+      isJoinPr: false,
+      summary: "No new member entry added to `webringData.sites` — skipping join PR checks.",
+      errors: [],
+      entryResults: [],
+    };
+  }
+
+  const errors = [];
+  for (const err of diff.placementErrors) {
+    errors.push({ check: "Placement", message: err.message, line: err.line });
+  }
+
+  const seenAdded = [];
+  const entryResults = [];
+
+  for (const item of diff.added) {
+    const formatResult = validateEntry(
+      item.entry,
+      [...baseParsed.sites, ...seenAdded],
+      item.line
+    );
+    seenAdded.push(item.entry);
+
+    for (const err of formatResult.errors) {
+      errors.push({ check: "Entry format", message: err.message, line: err.line });
+    }
+
+    let liveResult = null;
+    if (formatResult.ok && !skipNetwork) {
+      liveResult = await checkLiveSite(item.entry.website.trim(), fetchImpl);
+      if (!liveResult.reachable) {
+        errors.push({
+          check: "Site reachable",
+          message: liveResult.reachableError,
+          line: item.line,
+        });
+      } else if (!liveResult.hasBacklink) {
+        errors.push({
+          check: "Webring link",
+          message: liveResult.backlinkError,
+          line: item.line,
+        });
+      }
+    }
+
+    entryResults.push({
+      entry: item.entry,
+      line: item.line,
+      placementOk: diff.placementOk,
+      formatResult,
+      liveResult,
+    });
+  }
+
+  return {
+    ok: errors.length === 0,
+    isJoinPr: true,
+    placementOk: diff.placementOk,
+    placementErrors: diff.placementErrors,
+    errors,
+    entryResults,
+  };
+}
+
+export function formatMarkdownReport(result) {
+  if (!result.isJoinPr) {
+    return `${COMMENT_MARKER}\nNo new member entry in \`webringData.sites\` — join PR checks skipped.\n`;
+  }
+
+  const lines = [COMMENT_MARKER];
+
+  if (result.ok) {
+    lines.push("## Webring Join Check: Passed", "");
+    for (const item of result.entryResults) {
+      const { name, website, year } = item.entry;
+      lines.push(
+        `All automated checks passed for **${name}** (\`${website}\`, \`${year}\`):`,
+        ""
+      );
+      lines.push("- ✅ **Placement**: Added at the bottom of `webringData.sites`");
+      lines.push("- ✅ **Entry format**: Valid `name`, `website`, and `year` (no duplicate URL)");
+      if (item.liveResult) {
+        lines.push(
+          `- ✅ **Site reachable**: \`${website}\` returned HTTP ${item.liveResult.status}`
+        );
+        lines.push(
+          `- ✅ **Webring link**: Found link back to \`cs.uwatering.com\` (\`${item.liveResult.foundLinks[0]}\`)`
+        );
+      }
+      lines.push("");
+    }
+    lines.push("A maintainer will review and merge your PR soon!");
+    return lines.join("\n") + "\n";
+  }
+
+  lines.push("## Webring Join Check: Action Needed", "");
+  lines.push(
+    "Thanks for applying to the UWaterloo CS Webring! Please fix the issue(s) below so your PR is ready to merge:",
+    ""
+  );
+
+  if (result.entryResults.length === 0) {
+    for (const err of result.errors) {
+      lines.push(`- ❌ **${err.check}**: ${err.message}`);
+    }
+  } else {
+    if (result.placementOk) {
+      lines.push("- ✅ **Placement**: Added at the bottom of `webringData.sites`");
+    } else {
+      for (const err of result.placementErrors || []) {
+        lines.push(`- ❌ **Placement**: ${err.message}`);
+      }
+    }
+
+    for (const item of result.entryResults) {
+      const label = item.entry?.name ? ` (${item.entry.name})` : "";
+      if (item.formatResult.ok) {
+        lines.push(`- ✅ **Entry format**${label}: Valid \`name\`, \`website\`, and \`year\``);
+      } else {
+        for (const err of item.formatResult.errors) {
+          lines.push(`- ❌ **Entry format**${label}: ${err.message}`);
+        }
+      }
+
+      if (item.liveResult) {
+        if (item.liveResult.reachable) {
+          lines.push(
+            `- ✅ **Site reachable**${label}: \`${item.entry.website}\` returned HTTP ${item.liveResult.status}`
+          );
+          if (item.liveResult.hasBacklink) {
+            lines.push(
+              `- ✅ **Webring link**${label}: Found \`${item.liveResult.foundLinks[0]}\``
+            );
+          } else {
+            lines.push(
+              `- ❌ **Webring link**${label}: ${item.liveResult.backlinkError}`
+            );
+          }
+        } else {
+          lines.push(
+            `- ❌ **Site reachable**${label}: ${item.liveResult.reachableError}`
+          );
+        }
+      }
+    }
+  }
+
+  lines.push(
+    "",
+    "Push your fixes to this branch and the check will re-run automatically. See the [joining instructions](https://github.com/JusGu/uwatering#joining-the-webring) for the expected format."
+  );
+
+  return lines.join("\n") + "\n";
+}
+
+function parseArgs(argv) {
+  const args = {
+    base: null,
+    baseRef: null,
+    head: "index.html",
+    reportDir: null,
+    prNumber: null,
+    skipNetwork: false,
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const flag = argv[i];
+    if (flag === "--base") args.base = argv[++i];
+    else if (flag === "--base-ref") args.baseRef = argv[++i];
+    else if (flag === "--head") args.head = argv[++i];
+    else if (flag === "--report-dir") args.reportDir = argv[++i];
+    else if (flag === "--pr-number") args.prNumber = Number(argv[++i]);
+    else if (flag === "--skip-network") args.skipNetwork = true;
+    else {
+      throw new Error(`Unknown argument: ${flag}`);
+    }
+  }
+  return args;
+}
+
+function loadBaseHtml(args) {
+  if (args.base) {
+    return fs.readFileSync(args.base, "utf8");
+  }
+  const ref = args.baseRef || process.env.BASE_SHA || "origin/main";
+  return execFileSync("git", ["show", `${ref}:index.html`], {
+    encoding: "utf8",
+  });
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const baseHtml = loadBaseHtml(args);
+  const headHtml = fs.readFileSync(args.head, "utf8");
+
+  const result = await runJoinChecks(baseHtml, headHtml, {
+    skipNetwork: args.skipNetwork,
+  });
+  const markdown = formatMarkdownReport(result);
+
+  console.log(markdown);
+
+  if (process.env.GITHUB_ACTIONS === "true") {
+    for (const err of result.errors) {
+      const cleanMsg = err.message.replace(/\n/g, " ");
+      const linePart = err.line ? `,line=${err.line}` : "";
+      console.log(`::error file=index.html${linePart}::${err.check}: ${cleanMsg}`);
+    }
+  }
+
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown + "\n");
+  }
+
+  if (args.reportDir) {
+    fs.mkdirSync(args.reportDir, { recursive: true });
+    fs.writeFileSync(path.join(args.reportDir, "comment.md"), markdown, "utf8");
+    fs.writeFileSync(
+      path.join(args.reportDir, "result.json"),
+      JSON.stringify(
+        {
+          prNumber: args.prNumber || null,
+          isJoinPr: result.isJoinPr,
+          ok: result.ok,
+          errorCount: result.errors.length,
+        },
+        null,
+        2
+      ) + "\n",
+      "utf8"
+    );
+  }
+
+  if (!result.ok) {
+    process.exitCode = 1;
+  }
+}
+
+const isDirectRun =
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isDirectRun) {
+  main().catch((err) => {
+    console.error("Join PR check crashed:", err);
+    process.exitCode = 1;
+  });
+}

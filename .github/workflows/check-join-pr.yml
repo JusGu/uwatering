@@ -1,0 +1,46 @@
+name: Check Webring Join PR
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  check-join-pr:
+    name: Validate webring join entry
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run join check unit tests
+        run: node --test scripts/check-join-pr.test.mjs
+
+      - name: Validate join PR entry and live site
+        id: validate
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          node scripts/check-join-pr.mjs \
+            --base-ref "$BASE_SHA" \
+            --head index.html \
+            --report-dir join-check-report \
+            --pr-number "$PR_NUMBER"
+
+      - name: Upload join check report
+        if: always() && hashFiles('join-check-report/result.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: join-check-report
+          path: join-check-report/
+          retention-days: 1
