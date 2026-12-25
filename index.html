@@ -3,15 +3,11 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <link href="./css/output.css" rel="stylesheet" />
-
-  <!-- prevent visible alpinejs page reloading -->
-  <style>
-    [x-cloak] {
-      display: none;
-    }
-  </style>
+  <link rel="preload" href="./webAssets/fonts/LMRoman10-Regular.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="./webAssets/fonts/LMRomanCaps10-Regular.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="./webAssets/fonts/LMMono10-Regular.woff2" as="font" type="font/woff2" crossorigin />
 
   <!-- SEO Meta Tags -->
   <title>CS Webring</title>
@@ -37,8 +33,7 @@
   <link rel="icon" type="image/x-icon" href="./webAssets/favicon.ico">
 
   <!-- JS sources -->
-  <script src="//unpkg.com/alpinejs" defer></script>
-  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <script src="https://d3js.org/d3.v7.min.js" defer></script>
   <!-- ↓↓↓ OPEN THIS GUY UP ↓↓↓ -->
   <script>
     const webringData = {
@@ -680,93 +675,92 @@
     };
   </script>
   <!-- ↑↑↑ -->
-  <script src="./javascript/helpers.js" type="module"></script>
   <script src="./javascript/script.js" type="module"></script>
-  <script src="./javascript/d3-ring-chart.js"></script>
 </head>
 
 <body class="bg-mustard-100">
-  <main class=" text-black-900 px-2 py-6 sm:p-6 sm:min-h-[100vh] sm:w-[100vw] overflow-x-hidden">
-    <header class="hidden sm:block">
-      <img src="webAssets/logoOnWhite.svg" alt="Webring light theme logo" />
+  <main class="webring-page text-black-900">
+    <header class="webring-brand">
+      <img src="webAssets/logoOnWhite.svg" width="197" height="38" alt="University of Waterloo Computer Science Webring" />
     </header>
-    <div class="sm:hidden fixed top-6 left-0 w-full px-2">
-      <input type="text" id="search-mobile" placeholder="Search by name, year or url..."
-        class=" w-full font-latinMonoCaps px-4 py-2 border border-lime-700 rounded-none" />
+    <div class="search-mobile">
+      <div class="member-search" role="search">
+        <input type="search" id="search-mobile" aria-label="Search members by name, year, or URL" placeholder="Search members…" />
+        <button type="button" aria-label="Clear search" hidden>Clear</button>
+      </div>
     </div>
-    <div class="w-full sm:w-3/5 lg:w-2/5">
-      <p class="hidden sm:block font-latinRoman mt-10 leading-tight">
+    <div class="member-directory">
+      <p class="webring-intro font-latinRoman leading-tight">
         Welcome to the official webring of students studying CS at the
         <a class="text-mustard-500 underline" href="https://uwaterloo.ca/" target="_blank">University of Waterloo</a>
         in Ontario, Canada. This is an ongoing project to document one of the most talented student bodies in the world,
         all while making them more visible to the public.
       </p>
-      <p class="hidden sm:block font-latinRoman mt-4 leading-tight">
+      <p class="webring-intro font-latinRoman leading-tight">
         If you're one of us, we welcome you with open arms
         (or in this case, open
         <a class="text-mustard-500 underline" href="https://github.com/JusGu/uwatering">open PRs</a>).
       </p>
-      <div>
-        <div class="grid grid-cols-12 sm:grid-cols-6 gap-3 sm:gap-6 mb-6 mt-16">
-          <span
-            class="col-span-5 sm:col-span-3 text-left font-latinRomanDunhillOblique text-burgundy-500 text-lg italic">NAME</span>
-          <span
-            class="col-span-2 sm:col-span-1 text-right font-latinRomanDunhillOblique text-burgundy-500 text-lg italic">YEAR</span>
-          <span
-            class="col-span-5 sm:col-span-2 text-left font-latinRomanDunhillOblique text-burgundy-500 text-lg italic">URL</span>
-        </div>
-        <div class="w-full flex-flex-col space-y-1 text-sm sm:text-base mb-24 sm:mb-0" id="webring-list">
-        </div>
+      <div class="member-columns font-latinRomanDunhillOblique text-burgundy-500 italic">
+        <span>NAME</span>
+        <span>YEAR</span>
+        <span>URL</span>
+      </div>
+      <div id="webring-list" class="text-sm lg:text-base"></div>
+      <p id="search-status" class="search-status font-latinMonoRegular" role="status"></p>
+      <noscript>
+        <p>JavaScript is off. You can find the member directory in <a href="https://github.com/JusGu/uwatering/blob/main/index.html">the webring source</a>.</p>
+      </noscript>
+    </div>
+
+    <div class="ring-panel">
+      <div class="member-search" role="search">
+        <input type="search" id="search" aria-label="Search members by name, year, or URL" placeholder="Search members…" />
+        <button type="button" aria-label="Clear search" hidden>Clear</button>
+      </div>
+      <div id="ring-desktop" class="ring-chart">
+        <div id="chart-container"></div>
       </div>
     </div>
 
-    <div class="hidden fixed bottom-0 right-0 z-10 w-full p-6 lg:w-1/2 sm:flex flex-col space-y-2">
-      <input type="text" id="search" placeholder="Search by name, year or url..."
-        class="font-latinMonoCaps px-4 py-2 border border-navy-400/50" />
-      <div id="webring-chart" class="border border-navy-400/50">
-        <div id="chart-container" class="h-[24rem] lg:h-[32rem]"></div>
-      </div>
-    </div>
-
-    <footer x-data="{ open: true }"
-      class="fixed bottom-0 left-0 w-full sm:hidden bg-white border-t border-black-800 pt-4 pb-3 px-2">
-      <div @click="open = ! open" class="flex justify-between">
-        <button class="font-latinMonoRegular text-b202020lack-900 flex space-x-2 items-center">
-          <img src="webAssets/icons/expand.svg" alt="Expand info symbol" />
-          <span x-text="open ? 'CLOSE' : 'MORE INFO'"></span>
+    <footer class="ring-dock" data-open="false">
+      <div class="ring-dock-bar">
+        <button type="button" id="ring-toggle" aria-expanded="false" aria-controls="ring-info">
+          <img src="webAssets/icons/expand.svg" width="17" height="17" alt="" />
+          <span>Ring &amp; info</span>
         </button>
-        <div class="flex space-x-4 leading-none">
+        <nav class="ring-dock-links leading-none" aria-label="Webring links">
           <a href="https://en.wikipedia.org/wiki/Webring"
             class="font-latinMonoCondOblique text-lime-700 underline italic">what's a webring?</a>
           <a href="https://github.com/JusGu/uwatering?tab=readme-ov-file#join-the-webring"
             class="font-latinMonoCondOblique text-lime-700 underline italic">how can i join?</a>
-        </div>
+        </nav>
       </div>
 
-      <div x-show="open" class="w-full mt-8 mb-6">
-        <p class="w-full font-latinMonoRegular leading-none">
-          We are computer science students and alumni studying at the <a class="text-mustard-500 underline"
-            href="https://uwaterloo.ca/">University of
-            Waterloo</a> in Ontario, Canada. If you're one of us, we welcome you with open arms. (Or in this case, open
-          <a class="text-mustard-500 underline" href="https://github.com/JusGu/uwatering">open PRs</a>).
-        </p>
-        <div id="webring-chart-mobile" class="w-full border border-black-900 mt-4">
-          <div id="chart-container-mobile" class="h-[12rem]"></div>
-        </div>
+      <div class="ring-drawer">
+        <section id="ring-info" inert aria-label="About the webring and ring graph">
+          <div class="ring-info-inner">
+            <p class="font-latinMonoRegular">
+              We are computer science students and alumni studying at the <a class="underline"
+                href="https://uwaterloo.ca/">University of Waterloo</a> in Ontario, Canada. If you're one of us, we
+              welcome you with open arms. (Or in this case, open
+              <a class="underline" href="https://github.com/JusGu/uwatering">open PRs</a>).
+            </p>
+            <div id="ring-mobile" class="ring-chart mt-4"></div>
+          </div>
+        </section>
       </div>
-
-      <img src="webAssets/logoOnWhite.svg" class="mt-2 h-6" alt="Webring light theme logo" />
     </footer>
 
-    <div class="hidden sm:flex fixed top-6 right-6 flex-col itembs-end leading-none z-10">
+    <nav class="webring-links leading-none" aria-label="Webring links">
       <a href="https://en.wikipedia.org/wiki/Webring"
         class="font-latinMonoCondOblique text-lime-400 underline italic">what's a webring?</a>
       <a href="https://github.com/JusGu/uwatering?tab=readme-ov-file#join-the-webring"
         class="font-latinMonoCondOblique text-lime-400 underline italic">how can i join?</a>
-    </div>
+    </nav>
 
-    <div class="fixed -top-4 sm:-top-12 -right-80 sm:-right-96 -z-10">
-      <pre class="font-lion leading-tight sm:text-[1.25rem] sm:leading-[1.51rem] text-mustard-400">
+    <div class="fixed -top-4 sm:-top-12 -right-80 sm:-right-96 -z-10" aria-hidden="true">
+      <pre class="webring-lion font-lion leading-tight sm:text-[1.25rem] sm:leading-[1.51rem] text-mustard-400">
       ░░░░      ░░                                                         ░░░░░░░░░░░░                                                                                                                           
       ░░░░░░   ░░░░                                    ░░░░░░░░░░░░░░░░░                                                         ░░░░░░░░░░░░                              
          ░░░░░░░░░░                              ░░░░░░░░░░░░░░░░░                                                      ░░░░░░░░░░░░░░░░░░░░░            
