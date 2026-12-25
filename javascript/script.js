@@ -38,7 +38,7 @@ function setupDrawer() {
 
   new ResizeObserver(() => {
     if (dock.offsetHeight) page.style.setProperty("--dock-height", `${dock.offsetHeight}px`);
-  }).observe(dock);
+  }).observe(dock, { box: "border-box" });
 
   function keyboardViewport() {
     return viewport?.scale === 1 && search.contains(document.activeElement) ? viewport : null;
@@ -46,16 +46,55 @@ function setupDrawer() {
 
   let frame;
   let inset = 0;
+  let openingScroll;
+  let restoreTimer;
+
+  function cancelScrollRestore() {
+    clearTimeout(restoreTimer);
+    openingScroll = undefined;
+  }
+
+  function rememberScroll() {
+    openingScroll ??= window.scrollY;
+    clearTimeout(restoreTimer);
+    restoreTimer = setTimeout(cancelScrollRestore, 600);
+  }
+
+  function restoreScrollAfterOpening() {
+    if (openingScroll === undefined || !inset || !keyboardViewport()) return;
+    clearTimeout(restoreTimer);
+    restoreTimer = setTimeout(() => {
+      const top = openingScroll;
+      cancelScrollRestore();
+      if (inset && keyboardViewport() && window.scrollY !== top) {
+        window.scrollTo({ top, behavior: "instant" });
+      }
+    }, 180);
+  }
+
+  search.querySelector("input").addEventListener("pointerdown", () => {
+    if (!search.contains(document.activeElement)) rememberScroll();
+  });
+  search.addEventListener("focusin", () => {
+    if (!inset) rememberScroll();
+  });
+  search.addEventListener("focusout", cancelScrollRestore);
+  search.addEventListener("input", cancelScrollRestore);
+  window.addEventListener("scroll", restoreScrollAfterOpening, { passive: true });
+  window.addEventListener("touchmove", cancelScrollRestore, { passive: true });
+  window.addEventListener("wheel", cancelScrollRestore, { passive: true });
+
   function updateInset() {
     if (frame !== undefined) return;
     frame = requestAnimationFrame(() => {
       frame = undefined;
       const visible = keyboardViewport();
-      const next = visible ? Math.max(0, document.documentElement.clientHeight - visible.height - visible.offsetTop) : 0;
+      const next = visible ? Math.max(0, window.innerHeight - visible.height - visible.offsetTop) : 0;
       if (next !== inset) {
         inset = next;
         page.style.setProperty("--keyboard-inset", `${inset}px`);
       }
+      restoreScrollAfterOpening();
     });
   }
   viewport?.addEventListener("resize", updateInset);

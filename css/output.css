@@ -962,17 +962,7 @@ video {
 
 @media (max-width: 1023.98px) {
   .webring-page {
-    padding: 0 max(16px, env(safe-area-inset-right)) calc(var(--dock-height) + var(--keyboard-inset) + 18px) max(16px, env(safe-area-inset-left));
-  }
-
-  .webring-page::after {
-    content: "";
-    position: fixed;
-    inset: auto 0 0;
-    height: var(--keyboard-inset);
-    z-index: 2;
-    background: var(--paper);
-    pointer-events: none;
+    padding: 0 max(16px, env(safe-area-inset-right)) calc(var(--dock-height) + 18px) max(16px, env(safe-area-inset-left));
   }
 
   .webring-brand, .member-directory {
@@ -1013,14 +1003,14 @@ video {
 
   .ring-dock {
     position: fixed;
-    inset: auto 0 var(--keyboard-inset);
-    max-height: calc(100dvh - var(--keyboard-inset) - env(safe-area-inset-top));
+    inset: auto 0 0;
+    max-height: calc(100dvh - env(safe-area-inset-top));
     overflow-y: auto;
     z-index: 3;
     display: block;
     background: var(--paper);
     border-top: 1px solid var(--line);
-    padding: 0 max(16px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(16px, env(safe-area-inset-left));
+    padding: 0 max(16px, env(safe-area-inset-right)) calc(var(--keyboard-inset) + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   }
 
   .ring-dock-bar, .ring-dock-links {
