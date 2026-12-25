@@ -212,6 +212,21 @@ test("fails when site returns HTTP 404 or fails to load", async () => {
   });
   assert.equal(resNet.ok, false);
   assert.match(resNet.errors[0].message, /Could not load/);
+
+  const resBodyFail = await runJoinChecks(BASE_HTML, headHtml, {
+    fetchImpl: async (url) => ({
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      url: String(url),
+      headers: new Headers(),
+      text: async () => {
+        throw new Error("ECONNRESET");
+      },
+    }),
+  });
+  assert.equal(resBodyFail.ok, false);
+  assert.match(resBodyFail.errors[0].message, /Could not read response body/);
 });
 
 test("fails when site has no link back, icon-only link, or placeholder link", async () => {

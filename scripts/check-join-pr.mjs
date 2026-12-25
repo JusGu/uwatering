@@ -557,7 +557,21 @@ export async function checkLiveSite(websiteUrl, fetchImpl = fetch) {
     };
   }
 
-  const html = await response.text();
+  let html;
+  try {
+    html = await response.text();
+  } catch (err) {
+    const reason = err?.cause?.code || err?.name || err?.message || "body read error";
+    return {
+      reachable: false,
+      status: response.status,
+      finalUrl,
+      reachableError: `Could not read response body from \`${finalUrl}\` (${reason}). Make sure your site finishes loading cleanly.`,
+      hasBacklink: false,
+      backlinkError: null,
+      foundLinks: [],
+    };
+  }
   const htmlFound = extractRingLinks(html);
   let ringLinks = [...htmlFound.ringLinks];
   let iconOnlyLinks = [...htmlFound.iconOnlyLinks];
