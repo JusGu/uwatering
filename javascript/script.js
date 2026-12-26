@@ -24,83 +24,45 @@ function setupDrawer() {
   const toggle = document.getElementById("ring-toggle");
   const info = document.getElementById("ring-info");
   const page = document.querySelector(".webring-page");
+  const directory = document.querySelector(".member-directory");
   const search = dock.querySelector(".search-mobile");
   const viewport = window.visualViewport;
 
   function setOpen(open) {
     dock.dataset.open = String(open);
     toggle.setAttribute("aria-expanded", String(open));
-    toggle.querySelector("span").textContent = open ? "CLOSE" : "MORE INFO";
+    toggle.lastElementChild.textContent = open ? "CLOSE" : "MORE INFO";
     info.inert = !open;
   }
   toggle.addEventListener("click", () => setOpen(dock.dataset.open === "false"));
   search.addEventListener("focusin", () => setOpen(false));
 
-  new ResizeObserver(() => {
-    if (dock.offsetHeight) page.style.setProperty("--dock-height", `${dock.offsetHeight}px`);
-  }).observe(dock, { box: "border-box" });
-
-  function keyboardViewport() {
-    return viewport?.scale === 1 && search.contains(document.activeElement) ? viewport : null;
-  }
-
   let frame;
-  let inset = 0;
-  let openingScroll;
-  let restoreTimer;
-
-  function cancelScrollRestore() {
-    clearTimeout(restoreTimer);
-    openingScroll = undefined;
-  }
-
-  function rememberScroll() {
-    openingScroll ??= window.scrollY;
-    clearTimeout(restoreTimer);
-    restoreTimer = setTimeout(cancelScrollRestore, 600);
-  }
-
-  function restoreScrollAfterOpening() {
-    if (openingScroll === undefined || !inset || !keyboardViewport()) return;
-    clearTimeout(restoreTimer);
-    restoreTimer = setTimeout(() => {
-      const top = openingScroll;
-      cancelScrollRestore();
-      if (inset && keyboardViewport() && window.scrollY !== top) {
-        window.scrollTo({ top, behavior: "instant" });
-      }
-    }, 180);
-  }
-
-  search.querySelector("input").addEventListener("pointerdown", () => {
-    if (!search.contains(document.activeElement)) rememberScroll();
-  });
-  search.addEventListener("focusin", () => {
-    if (!inset) rememberScroll();
-  });
-  search.addEventListener("focusout", cancelScrollRestore);
-  search.addEventListener("input", cancelScrollRestore);
-  window.addEventListener("scroll", restoreScrollAfterOpening, { passive: true });
-  window.addEventListener("touchmove", cancelScrollRestore, { passive: true });
-  window.addEventListener("wheel", cancelScrollRestore, { passive: true });
-
-  function updateInset() {
+  function syncViewport() {
     if (frame !== undefined) return;
     frame = requestAnimationFrame(() => {
       frame = undefined;
-      const visible = keyboardViewport();
-      const next = visible ? Math.max(0, window.innerHeight - visible.height - visible.offsetTop) : 0;
-      if (next !== inset) {
-        inset = next;
-        page.style.setProperty("--keyboard-inset", `${inset}px`);
+      if (!dock.offsetHeight || viewport.scale !== 1) {
+        page.style.removeProperty("--viewport-height");
+        page.style.removeProperty("--viewport-top");
+        return;
       }
-      restoreScrollAfterOpening();
+      if (search.contains(document.activeElement) && (window.scrollX || window.scrollY)) {
+        window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+      }
+      page.style.setProperty("--viewport-height", `${viewport.height}px`);
+      page.style.setProperty("--viewport-top", `${viewport.offsetTop}px`);
     });
   }
-  viewport?.addEventListener("resize", updateInset);
-  viewport?.addEventListener("scroll", updateInset);
-  search.addEventListener("focusin", updateInset);
-  search.addEventListener("focusout", updateInset);
+  if (viewport) {
+    viewport.addEventListener("resize", syncViewport);
+    viewport.addEventListener("scroll", syncViewport);
+    window.addEventListener("scroll", () => {
+      if (search.contains(document.activeElement)) syncViewport();
+    }, { passive: true });
+    search.addEventListener("focusin", syncViewport);
+    syncViewport();
+  }
 
   return function revealMatch(row, behavior) {
     if (!dock.offsetHeight) {
@@ -108,12 +70,10 @@ function setupDrawer() {
       return;
     }
 
-    const visible = keyboardViewport();
-    const top = visible?.offsetTop ?? 0;
-    const bottom = Math.min(dock.getBoundingClientRect().top, visible ? top + visible.height : window.innerHeight);
+    const { top, bottom } = directory.getBoundingClientRect();
     const rect = row.getBoundingClientRect();
     if (bottom > top && (rect.top < top || rect.bottom > bottom)) {
-      window.scrollBy({ top: (rect.top + rect.bottom - top - bottom) / 2, behavior });
+      directory.scrollBy({ top: (rect.top + rect.bottom - top - bottom) / 2, behavior });
     }
   };
 }

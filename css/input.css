@@ -50,8 +50,6 @@
   --gold: #8a4800;
   --paper: #fffefb;
   --line: #ded3c2;
-  --dock-height: calc(105px + env(safe-area-inset-bottom));
-  --keyboard-inset: 0px;
   min-height: 100dvh;
   padding: 24px;
   overflow-x: clip;
@@ -163,18 +161,40 @@
 }
 
 @media (max-width: 1023.98px) {
+  html, body {
+    height: 100%;
+    overflow: hidden;
+  }
+
   .webring-page {
-    padding: 0 max(16px, env(safe-area-inset-right)) calc(var(--dock-height) + 18px) max(16px, env(safe-area-inset-left));
+    position: fixed;
+    inset: var(--viewport-top, 0px) 0 auto;
+    display: flex;
+    flex-direction: column;
+    height: var(--viewport-height, 100dvh);
+    min-height: 0;
+    overflow: visible;
+    isolation: isolate;
+    padding: 0;
   }
 
   .webring-brand, .member-directory {
     width: 100%;
     max-width: 52rem;
     margin-inline: auto;
+    padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
   }
 
-  .webring-brand { padding-block: calc(16px + env(safe-area-inset-top)) 4px; }
+  .webring-brand { flex-shrink: 0; padding-block: calc(12px + env(safe-area-inset-top)) 4px; }
   .webring-brand img { width: 160px; }
+  .member-directory {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+  .member-row { scroll-margin-block-start: 0; }
   .webring-intro, .webring-links, .ring-panel { display: none; }
   .search-mobile {
     max-width: 52rem;
@@ -186,15 +206,25 @@
   .member-row { padding-block: 0.46rem; }
 
   .ring-dock {
-    position: fixed;
-    inset: auto 0 0;
-    max-height: calc(100dvh - env(safe-area-inset-top));
-    overflow-y: auto;
+    position: relative;
+    order: 3;
+    flex-shrink: 0;
     z-index: 3;
     display: block;
     background: var(--paper);
     border-top: 1px solid var(--line);
-    padding: 0 max(16px, env(safe-area-inset-right)) calc(var(--keyboard-inset) + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    padding: 0 max(16px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(16px, env(safe-area-inset-left));
+  }
+
+  .ring-dock::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    height: 100dvh;
+    background: var(--paper);
+    pointer-events: none;
   }
 
   .ring-dock-bar, .ring-dock-links {
@@ -215,6 +245,13 @@
     font: 1rem latin-mono-regular, monospace;
   }
 
+  .ring-toggle-icon { display: grid; flex: none; }
+  .ring-toggle-icon img { grid-area: 1 / 1; }
+  .ring-toggle-icon img:last-child,
+  .ring-dock[data-open="true"] .ring-toggle-icon img:first-child { opacity: 0; }
+  .ring-dock[data-open="true"] .ring-toggle-icon { transform: rotate(180deg); }
+  .ring-dock[data-open="true"] .ring-toggle-icon img:last-child { opacity: 1; }
+
   .ring-drawer {
     display: grid;
     grid-template-rows: 0fr;
@@ -224,8 +261,8 @@
   #ring-info {
     min-height: 0;
     max-height: max(
-      min(8rem, 22dvh),
-      min(calc(75dvh - 105px), calc(100dvh - 14rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)))
+      min(8rem, calc(var(--viewport-height, 100dvh) * 0.22)),
+      min(calc(var(--viewport-height, 100dvh) * 0.75 - 105px), calc(var(--viewport-height, 100dvh) - 14rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)))
     );
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -236,8 +273,17 @@
   #chart-container { height: clamp(9rem, 31dvh, 17rem); }
 }
 
+@media (max-width: 1023.98px) and (max-height: 240px) {
+  .webring-brand { padding-block: calc(4px + env(safe-area-inset-top)) 2px; }
+  .ring-dock-bar { min-height: 44px; }
+  .search-mobile { margin-bottom: 4px; }
+  #ring-info { max-height: max(1px, calc(var(--viewport-height, 100dvh) - 8.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom))); }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .ring-drawer { transition: grid-template-rows 230ms cubic-bezier(0.23, 1, 0.32, 1); }
+  .ring-toggle-icon { transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1); }
+  .ring-toggle-icon img { transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1); }
   .ring-drift { animation: ring-drift 16s ease-in-out infinite paused; }
   .ring-drift[data-idle] { animation-play-state: running; }
 }

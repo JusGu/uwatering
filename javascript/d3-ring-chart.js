@@ -90,6 +90,12 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     .attr("class", "font-latinMonoCondOblique italic")
     .attr("x", 10).attr("fill", "white").attr("font-size", "1rem");
 
+  function sizeStatsBackground() {
+    statsBackground.attr("width", stats.node().getComputedTextLength() + 10);
+  }
+
+  document.fonts.ready.then(sizeStatsBackground);
+
   const simulation = d3.forceSimulation(nodes)
     .force("link", d3.forceLink(links).distance(100))
     .force("charge", d3.forceManyBody().strength(-100))
@@ -173,9 +179,9 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
       matchingNodes = nodes.filter(member => matches[member.memberIndex]);
       circles.attr("fill", nodeColor);
       const count = matchingNodes.length;
-      const total = `Sites: ${nodes.length}`;
+      const total = `${nodes.length} ${nodes.length === 1 ? "site" : "sites"}`;
       stats.text(hasQuery ? `${total} | Highlighted: ${count}` : total);
-      statsBackground.attr("width", stats.node().getComputedTextLength() + 20);
+      sizeStatsBackground();
       fit(true);
     },
   };
