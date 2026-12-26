@@ -2,8 +2,8 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
   const nodes = sites.map((site, index) => ({ ...site, memberIndex: index }));
   const links = nodes.map((_, index) => ({ source: index, target: (index + 1) % nodes.length }));
   const nodeRadius = 8;
-  const defaultNodeColor = "#746d80";
-  const highlightedNodeColor = "#294b63";
+  const defaultNodeColor = "#8a735c";
+  const highlightedNodeColor = "#8a4800";
   let matchingNodes = [];
   let width = 0;
   let height = 0;
@@ -13,7 +13,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     .attr("height", "100%")
     .attr("role", "img")
     .attr("aria-label", "Interactive webring graph; the member directory lists every destination")
-    .style("background-color", "#faf8f8")
+    .style("background-color", "#fffefb")
     .style("cursor", "grab");
 
   const drift = svg.append("g").attr("class", "ring-drift");
@@ -58,7 +58,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
   drift.call(zoom);
 
   const lines = graph.append("g").selectAll("line").data(links).join("line")
-    .attr("stroke", "#948ba1");
+    .attr("stroke", "#c9bba6");
   const node = graph.append("g").selectAll("g").data(nodes).join("g");
   const circles = node.append("circle")
     .attr("r", nodeRadius)
@@ -78,17 +78,17 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     .attr("class", "font-latinMonoCondOblique")
     .attr("dx", 12)
     .attr("dy", 4)
-    .attr("fill", "#4f587c")
+    .attr("fill", "#544635")
     .attr("font-size", 12)
     .text(member => member.website.replace(/^https?:\/\//, ""));
 
   const statsBackground = svg.append("rect")
     .attr("pointer-events", "none")
-    .attr("fill", "#4f587c").attr("x", 5).attr("rx", 5).attr("height", 25);
+    .attr("fill", "#544635").attr("x", 5).attr("rx", 5).attr("height", 25);
   const stats = svg.append("text")
     .attr("pointer-events", "none")
     .attr("class", "font-latinMonoCondOblique italic")
-    .attr("x", 10).attr("fill", "white").attr("font-size", "1rem");
+    .attr("x", 10).attr("fill", "#fffefb").attr("font-size", "1rem");
 
   function sizeStatsBackground() {
     statsBackground.attr("width", stats.node().getComputedTextLength() + 10);

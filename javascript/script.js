@@ -23,10 +23,8 @@ function setupDrawer(desktop) {
   const dock = document.querySelector(".ring-dock");
   const toggle = document.getElementById("ring-toggle");
   const info = document.getElementById("ring-info");
-  const page = document.querySelector(".webring-page");
   const list = document.querySelector(".member-list");
-  const search = dock.querySelector(".search-mobile");
-  const viewport = window.visualViewport;
+  const search = document.querySelector(".search-mobile");
 
   function setOpen(open) {
     dock.dataset.open = String(open);
@@ -39,27 +37,6 @@ function setupDrawer(desktop) {
     if (dock.dataset.open === "true") setOpen(false);
   });
 
-  let frame;
-  function syncViewport() {
-    if (frame !== undefined) return;
-    frame = requestAnimationFrame(() => {
-      frame = undefined;
-      if (desktop.matches || viewport.scale !== 1) {
-        page.style.removeProperty("--viewport-height");
-        page.style.removeProperty("--viewport-top");
-        return;
-      }
-      page.style.setProperty("--viewport-height", `${viewport.height}px`);
-      page.style.setProperty("--viewport-top", `${viewport.offsetTop}px`);
-    });
-  }
-  if (viewport) {
-    viewport.addEventListener("resize", syncViewport);
-    viewport.addEventListener("scroll", syncViewport);
-    desktop.addEventListener("change", syncViewport);
-    syncViewport();
-  }
-
   return function revealMatch(row, behavior) {
     if (desktop.matches) {
       row.scrollIntoView({ block: "center", behavior });
@@ -69,7 +46,12 @@ function setupDrawer(desktop) {
     const { top, bottom } = list.getBoundingClientRect();
     const rect = row.getBoundingClientRect();
     if (bottom > top && (rect.top < top || rect.bottom > bottom)) {
-      list.scrollBy({ top: (rect.top + rect.bottom - top - bottom) / 2, behavior });
+      const maxTop = Math.max(0, list.scrollHeight - list.clientHeight);
+      const targetTop = Math.min(
+        maxTop,
+        Math.max(0, list.scrollTop + (rect.top + rect.bottom - top - bottom) / 2)
+      );
+      list.scrollTo({ top: targetTop, behavior });
     }
   };
 }
