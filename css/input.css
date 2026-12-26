@@ -257,6 +257,7 @@
   .ring-dock-bar button {
     display: flex;
     align-items: center;
+    margin-inline-start: auto;
     gap: 6px;
     min-height: 44px;
     padding: 8px 3px;
