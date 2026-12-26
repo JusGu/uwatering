@@ -230,7 +230,7 @@ function initDirectory() {
   for (const input of inputs) {
     input.addEventListener("input", () => search(input.value, true));
     input.addEventListener("keydown", event => {
-      if (event.key === "Enter" && !event.isComposing) {
+      if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault();
         input.blur();
       }
