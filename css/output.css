@@ -1010,6 +1010,13 @@ video {
     scroll-margin-block-start: 0;
   }
 
+  .member-row > a {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .webring-brand, .webring-intro, .webring-links, .ring-panel {
     display: none;
   }
