@@ -2,8 +2,9 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
   const nodes = sites.map((site, index) => ({ ...site, memberIndex: index }));
   const links = nodes.map((_, index) => ({ source: index, target: (index + 1) % nodes.length }));
   const nodeRadius = 9;
+  const ringRadius = 14;
   const defaultNodeColor = "#8a735c";
-  const highlightedNodeColor = "#B52828";
+  const hoverNodeColor = "#B52828";
   let hasActiveQuery = false;
   let matchingNodes = [];
   let visibleNodes = new Map();
@@ -28,7 +29,6 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
   let zooming = false;
   let userZooming = false;
   let visible = false;
-  let showAllLabels = true;
   let scrollTarget;
   let scrollFrame;
   let scrollFrameTime;
@@ -63,11 +63,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     })
     .on("zoom", event => {
       graph.attr("transform", event.transform);
-      const showLabels = event.transform.k >= 0.45;
-      if (showLabels !== showAllLabels) {
-        showAllLabels = showLabels;
-        updateLabels();
-      }
+      updateLabels(event.transform);
     })
     .on("end", () => {
       zooming = false;
@@ -79,13 +75,18 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     .attr("stroke-width", 1.5)
     .attr("vector-effect", "non-scaling-stroke");
   const node = graph.append("g").selectAll("g").data(nodes).join("g");
-  const rings = node.append("circle")
-    .attr("r", 14)
+  const rings = node.append("g")
     .attr("fill", "none")
-    .attr("stroke", highlightedNodeColor)
-    .attr("stroke-width", 2)
     .attr("pointer-events", "none")
     .attr("display", "none");
+  rings.append("circle")
+    .attr("r", ringRadius)
+    .attr("stroke", defaultNodeColor)
+    .attr("stroke-width", 4);
+  rings.append("circle")
+    .attr("r", ringRadius)
+    .attr("stroke", "var(--search-match-text)")
+    .attr("stroke-width", 2);
   const circles = node.append("circle")
     .attr("r", nodeRadius)
     .attr("fill", defaultNodeColor)
@@ -96,25 +97,81 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
 
   circles
     .on("pointerenter", function () {
-      if (canHover.matches) d3.select(this).attr("fill", highlightedNodeColor);
+      if (canHover.matches) d3.select(this).attr("fill", hoverNodeColor);
     })
     .on("pointerleave", function () {
       d3.select(this).attr("fill", defaultNodeColor);
     });
 
+  const labelX = 17;
+  const labelY = 5;
   const labels = node.append("text")
     .attr("class", "font-latinMonoCondOblique")
-    .attr("dx", 17)
-    .attr("dy", 5)
+    .attr("dx", labelX)
+    .attr("dy", labelY)
     .attr("fill", "#3d3226")
     .attr("font-size", 16)
     .style("pointer-events", "none")
-    .text(member => member.website.replace(/^https?:\/\//, ""));
+    .attr("visibility", "hidden")
+    .text(member => member.name);
+  const labelBounds = nodes.map(member => ({
+    x: labelX, y: labelY - 16, width: member.name.length * 8.5, height: 19,
+  }));
+  let laidOutLabels = new Set();
+  let previousLabelScale = 1;
 
-  function updateLabels() {
-    labels.attr("display", member =>
-      showAllLabels || (hasActiveQuery ? isSearchMatch(member) : visibleNodes.has(member)) ? null : "none"
-    );
+  function overlaps(a, b) {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  }
+
+  function updateLabels({ x, y, k } = d3.zoomTransform(drift.node())) {
+    if (!width || !height) return;
+    const labelScale = Math.min(k, 1);
+    const localScale = labelScale / k;
+    if (localScale !== previousLabelScale) {
+      labels.attr("transform", localScale === 1 ? null :
+        `translate(${labelX * (1 - localScale)},${labelY * (1 - localScale)}) scale(${localScale})`);
+      previousLabelScale = localScale;
+    }
+    const viewport = { left: 0, top: 0, right: width, bottom: height };
+    const dots = [];
+    const candidates = [];
+    for (const member of nodes) {
+      const sx = x + member.x * k;
+      const sy = y + member.y * k;
+      const match = isSearchMatch(member);
+      const radius = (match ? ringRadius + 2 : nodeRadius + 0.75) * k;
+      const dot = { member, left: sx - radius, top: sy - radius, right: sx + radius, bottom: sy + radius };
+      if (!overlaps(dot, viewport)) continue;
+      dots.push(dot);
+      if (k < 0.45 && !(hasActiveQuery ? match : visibleNodes.has(member))) continue;
+      const bounds = labelBounds[member.memberIndex];
+      const left = sx + labelX * k + (bounds.x - labelX) * labelScale;
+      const top = sy + labelY * k + (bounds.y - labelY) * labelScale;
+      const box = {
+        left: left - 2, top: top - 2,
+        right: left + bounds.width * labelScale + 2,
+        bottom: top + bounds.height * labelScale + 2,
+      };
+      if (box.left < 0 || box.top < 0 || box.right > width || box.bottom > height) continue;
+      const distance = (sx - width / 2) ** 2 + (sy - height / 2) ** 2;
+      candidates.push({ member, match, box, distance });
+    }
+
+    candidates.sort((a, b) => Number(b.match) - Number(a.match) || a.distance - b.distance);
+    const placed = [];
+    const next = new Set();
+    for (const { member, box } of candidates) {
+      if (dots.some(dot => dot.member !== member && overlaps(dot, box)) ||
+          placed.some(other => overlaps(other, box))) continue;
+      placed.push(box);
+      next.add(member);
+    }
+    labels.each(function (member) {
+      const shown = next.has(member);
+      if (shown !== laidOutLabels.has(member)) this.setAttribute("visibility", shown ? "visible" : "hidden");
+    });
+    laidOutLabels = next;
   }
 
   drift.call(zoom);
@@ -131,7 +188,14 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     statsBackground.attr("width", stats.node().getComputedTextLength() + 10);
   }
 
-  document.fonts.ready.then(sizeStatsBackground);
+  document.fonts.ready.then(() => {
+    labels.each(function (member) {
+      const bounds = this.getBBox();
+      if (bounds.width && bounds.height) labelBounds[member.memberIndex] = bounds;
+    });
+    sizeStatsBackground();
+    updateLabels();
+  });
 
   const simulation = d3.forceSimulation(nodes)
     .force("link", d3.forceLink(links).distance(100))
@@ -174,6 +238,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
       .attr("x1", edge => edge.source.x).attr("y1", edge => edge.source.y)
       .attr("x2", edge => edge.target.x).attr("y2", edge => edge.target.y);
     node.attr("transform", member => `translate(${member.x},${member.y})`);
+    updateLabels();
   }
   simulation.on("tick", draw);
   simulation.tick(115);
@@ -281,10 +346,8 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
   return {
     focusVisible(items) {
       if (hasActiveQuery) return;
-      const next = new Map(items.map(({ index, weight }) => [nodes[index], weight]));
-      const changedNodes = next.size !== visibleNodes.size || items.some(({ index }) => !visibleNodes.has(nodes[index]));
-      visibleNodes = next;
-      if (changedNodes && !showAllLabels) updateLabels();
+      visibleNodes = new Map(items.map(({ index, weight }) => [nodes[index], weight]));
+      if (d3.zoomTransform(drift.node()).k < 0.45) updateLabels();
       fit("scroll");
     },
     highlight(matches, hasQuery) {
