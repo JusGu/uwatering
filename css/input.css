@@ -95,19 +95,17 @@
 .member-columns, .member-row {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) 2.75rem minmax(0, 1fr);
-  align-items: baseline;
   gap: 12px;
 }
 
 .member-columns {
+  align-items: baseline;
   margin-top: 32px;
   padding-block: 8px;
   border-bottom: 1px solid var(--line);
 }
 
 .member-row {
-  padding-block: 0.34rem;
-  border-bottom: 1px solid #ded3c280;
   scroll-margin-block-start: 64px;
 }
 
@@ -115,8 +113,11 @@
 .member-row > * { min-width: 0; overflow-wrap: anywhere; }
 .member-columns > :nth-child(2), .member-row > :nth-child(2) { text-align: right; }
 .member-row > :nth-child(2) { font-variant-numeric: tabular-nums; }
-.member-row > a { font-size: 0.94em; }
-.member-row[data-match] { background: #f8ead3; }
+.member-row[data-match] {
+  background: theme("colors.mustard.500");
+  color: theme("colors.mustard.100");
+}
+.webring-page .member-row[data-match] > a { color: inherit; }
 
 .search-status:not(:empty) {
   padding-block: 1.4rem;
@@ -203,7 +204,6 @@
 
   .member-columns { margin-top: 0.35rem; font-size: 0.95rem; }
   .member-columns, .member-row { grid-template-columns: minmax(0, 1fr) 2.75rem minmax(0, 1fr); }
-  .member-row { padding-block: 0.46rem; }
 
   .ring-dock {
     position: relative;

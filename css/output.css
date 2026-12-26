@@ -697,6 +697,12 @@ video {
   resize: both;
 }
 
+.space-y-1 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-y-reverse: 0;
+  margin-top: calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));
+  margin-bottom: calc(0.25rem * var(--tw-space-y-reverse));
+}
+
 .bg-mustard-100 {
   --tw-bg-opacity: 1;
   background-color: rgb(255 252 247 / var(--tw-bg-opacity, 1));
@@ -852,19 +858,17 @@ video {
 .member-columns, .member-row {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) 2.75rem minmax(0, 1fr);
-  align-items: baseline;
   gap: 12px;
 }
 
 .member-columns {
+  align-items: baseline;
   margin-top: 32px;
   padding-block: 8px;
   border-bottom: 1px solid var(--line);
 }
 
 .member-row {
-  padding-block: 0.34rem;
-  border-bottom: 1px solid #ded3c280;
   scroll-margin-block-start: 64px;
 }
 
@@ -885,12 +889,13 @@ video {
   font-variant-numeric: tabular-nums;
 }
 
-.member-row > a {
-  font-size: 0.94em;
+.member-row[data-match] {
+  background: #B26500;
+  color: #FFFCF7;
 }
 
-.member-row[data-match] {
-  background: #f8ead3;
+.webring-page .member-row[data-match] > a {
+  color: inherit;
 }
 
 .search-status:not(:empty) {
@@ -1020,10 +1025,6 @@ video {
 
   .member-columns, .member-row {
     grid-template-columns: minmax(0, 1fr) 2.75rem minmax(0, 1fr);
-  }
-
-  .member-row {
-    padding-block: 0.46rem;
   }
 
   .ring-dock {
@@ -1207,14 +1208,12 @@ video {
     font-size: 1.25rem;
   }
 
-  .sm\:leading-\[1\.51rem\] {
-    line-height: 1.51rem;
-  }
-}
-
-@media (min-width: 1024px) {
-  .lg\:text-base {
+  .sm\:text-base {
     font-size: 1rem;
     line-height: 1.5rem;
+  }
+
+  .sm\:leading-\[1\.51rem\] {
+    line-height: 1.51rem;
   }
 }
