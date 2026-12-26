@@ -206,7 +206,7 @@
     overscroll-behavior: contain;
   }
   .member-row { scroll-margin-block-start: 0; }
-  .member-row > a {
+  .member-row > * {
     display: block;
     white-space: nowrap;
     overflow: hidden;
