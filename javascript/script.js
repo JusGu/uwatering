@@ -47,9 +47,6 @@ function setupDrawer(desktop, list, scheduleVisibleFocus, onOpen) {
     scheduleVisibleFocus();
   }
   toggle.addEventListener("click", () => setOpen(dock.dataset.open === "false"));
-  search.addEventListener("focusin", () => {
-    if (dock.dataset.open === "true") setOpen(false);
-  });
 
   function revealMatch(row, behavior) {
     if (desktop.matches) {
@@ -232,6 +229,12 @@ function initDirectory() {
 
   for (const input of inputs) {
     input.addEventListener("input", () => search(input.value, true));
+    input.addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        input.blur();
+      }
+    });
     input.nextElementSibling.addEventListener("click", () => {
       search("");
       input.focus({ preventScroll: true });
