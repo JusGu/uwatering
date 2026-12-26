@@ -1,7 +1,7 @@
 export function makeRingChart(d3, container, sites, reducedMotion) {
   const nodes = sites.map((site, index) => ({ ...site, memberIndex: index }));
   const links = nodes.map((_, index) => ({ source: index, target: (index + 1) % nodes.length }));
-  const nodeRadius = 8;
+  const nodeRadius = 9;
   const defaultNodeColor = "#8a735c";
   const highlightedNodeColor = "#8a4800";
   let matchingNodes = [];
@@ -25,6 +25,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
   let dragging = false;
   let zooming = false;
   let visible = false;
+  let showAllLabels = true;
 
   function updateDrift() {
     drift.attr("data-idle", visible && !document.hidden && !hovering && !dragging && !zooming ? "" : null);
@@ -45,24 +46,33 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
       updateDrift();
     });
 
-  const zoom = d3.zoom().scaleExtent([0.025, 4])
+  const zoom = d3.zoom().scaleExtent([0.08, 4])
     .on("start", () => {
       zooming = true;
       updateDrift();
     })
-    .on("zoom", event => graph.attr("transform", event.transform))
+    .on("zoom", event => {
+      graph.attr("transform", event.transform);
+      const showLabels = event.transform.k >= 0.45;
+      if (showLabels !== showAllLabels) {
+        showAllLabels = showLabels;
+        updateLabels();
+      }
+    })
     .on("end", () => {
       zooming = false;
       updateDrift();
     });
-  drift.call(zoom);
-
   const lines = graph.append("g").selectAll("line").data(links).join("line")
-    .attr("stroke", "#c9bba6");
+    .attr("stroke", "#b8a892")
+    .attr("stroke-width", 1.5)
+    .attr("vector-effect", "non-scaling-stroke");
   const node = graph.append("g").selectAll("g").data(nodes).join("g");
   const circles = node.append("circle")
     .attr("r", nodeRadius)
     .attr("fill", defaultNodeColor)
+    .attr("stroke", "#fffefb")
+    .attr("stroke-width", 1.5)
     .style("cursor", "pointer")
     .on("click", (event, member) => window.open(member.website, "_blank", "noopener"));
 
@@ -74,13 +84,19 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
       d3.select(this).attr("fill", nodeColor(member));
     });
 
-  node.append("text")
+  const labels = node.append("text")
     .attr("class", "font-latinMonoCondOblique")
-    .attr("dx", 12)
+    .attr("dx", 15)
     .attr("dy", 4)
-    .attr("fill", "#544635")
-    .attr("font-size", 12)
+    .attr("fill", "#3d3226")
+    .attr("font-size", 13)
     .text(member => member.website.replace(/^https?:\/\//, ""));
+
+  function updateLabels() {
+    labels.attr("display", member => showAllLabels || matchingNodes.includes(member) ? null : "none");
+  }
+
+  drift.call(zoom);
 
   const statsBackground = svg.append("rect")
     .attr("pointer-events", "none")
@@ -147,7 +163,8 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     const padding = matchingNodes.length ? 100 : 50;
     const [minX, maxX] = d3.extent(selected, member => member.x);
     const [minY, maxY] = d3.extent(selected, member => member.y);
-    const scale = Math.min(4, width / (maxX - minX + 2 * padding), height / (maxY - minY + 2 * padding));
+    const fitScale = Math.min(4, width / (maxX - minX + 2 * padding), height / (maxY - minY + 2 * padding));
+    const scale = matchingNodes.length ? Math.max(0.35, Math.min(2.2, fitScale)) : Math.max(0.65, fitScale);
     const transform = d3.zoomIdentity.translate(width / 2, height / 2).scale(scale)
       .translate(-(minX + maxX) / 2, -(minY + maxY) / 2);
     drift.interrupt();
@@ -177,7 +194,10 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
   return {
     highlight(matches, hasQuery) {
       matchingNodes = nodes.filter(member => matches[member.memberIndex]);
-      circles.attr("fill", nodeColor);
+      circles
+        .attr("fill", nodeColor)
+        .attr("r", member => matchingNodes.includes(member) ? 11 : nodeRadius);
+      updateLabels();
       const count = matchingNodes.length;
       const total = `${nodes.length} ${nodes.length === 1 ? "site" : "sites"}`;
       if (count > 0) {
