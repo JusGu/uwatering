@@ -1,6 +1,105 @@
-import { fuzzyMatch, formatUrl } from "./helpers.js";
+import { makeRingChart } from "./d3-ring-chart.js";
+import { formatUrl, matchesMember, resolveFragment } from "./helpers.js";
 
-let logConsoleMessage = () => {
+function makeMemberRow(site) {
+  const row = document.createElement("div");
+  const name = document.createElement("span");
+  const year = document.createElement("span");
+  const link = document.createElement("a");
+
+  row.className = "member-row";
+  name.className = "font-latinRomanCaps";
+  name.textContent = site.name;
+  year.className = "font-latinRoman";
+  year.textContent = site.year;
+  link.className = "font-latinMonoRegular underline";
+  link.href = site.website;
+  link.textContent = formatUrl(site.website);
+  row.append(name, year, link);
+  return row;
+}
+
+function setupDrawer(desktop, list, scheduleVisibleFocus) {
+  const dock = document.querySelector(".ring-dock");
+  const toggle = document.getElementById("ring-toggle");
+  const info = document.getElementById("ring-info");
+  const search = document.querySelector(".search-mobile");
+  const viewport = window.visualViewport;
+
+  function setOpen(open) {
+    dock.dataset.open = String(open);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.lastElementChild.textContent = open ? "CLOSE" : "MORE INFO";
+    info.inert = !open;
+    scheduleVisibleFocus();
+  }
+  toggle.addEventListener("click", () => setOpen(dock.dataset.open === "false"));
+  search.addEventListener("focusin", () => {
+    if (dock.dataset.open === "true") setOpen(false);
+  });
+
+  function revealMatch(row, behavior) {
+    if (desktop.matches) {
+      row.scrollIntoView({ block: "center", behavior });
+      return;
+    }
+
+    const { top, bottom } = list.getBoundingClientRect();
+    const visibleBottom = viewport && viewport.scale === 1
+      ? Math.min(bottom, viewport.offsetTop + viewport.height)
+      : bottom;
+    const rect = row.getBoundingClientRect();
+    if (visibleBottom > top && (rect.top < top || rect.bottom > visibleBottom)) {
+      const maxTop = Math.max(0, list.scrollHeight - list.clientHeight);
+      const targetTop = Math.min(
+        maxTop,
+        Math.max(0, list.scrollTop + (rect.top + rect.bottom - top - visibleBottom) / 2)
+      );
+      list.scrollTo({ top: targetTop, behavior });
+    }
+  }
+
+  if (viewport) {
+    let frame;
+    let keyboardInset = 0;
+    function syncListViewport() {
+      if (frame !== undefined) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        scheduleVisibleFocus();
+        const inset = !desktop.matches && viewport.scale === 1
+          ? Math.max(0, Math.ceil(list.getBoundingClientRect().bottom - (viewport.offsetTop + viewport.height)))
+          : 0;
+        if (inset === keyboardInset) return;
+
+        if (inset === 0) list.style.removeProperty("--keyboard-inset");
+        else list.style.setProperty("--keyboard-inset", `${inset}px`);
+
+        const grew = inset > keyboardInset;
+        keyboardInset = inset;
+        if (grew && search.contains(document.activeElement)) {
+          const match = list.querySelector("[data-match]");
+          if (match) revealMatch(match, "instant");
+        }
+      });
+    }
+    viewport.addEventListener("resize", syncListViewport);
+    viewport.addEventListener("scroll", syncListViewport);
+    desktop.addEventListener("change", syncListViewport);
+    syncListViewport();
+  }
+
+  return revealMatch;
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const sites = webringData.sites;
+  const fragment = resolveFragment(location.hash, sites);
+  if (fragment.destination) {
+    location.assign(fragment.destination);
+    return;
+  }
+
   console.log(
     "%c👋 Hey there" +
       "\n\n%cLooks like you're poking around in the console. Why not add your site to the webring?" +
@@ -9,149 +108,106 @@ let logConsoleMessage = () => {
     "font-size: 14px; color: #00FF00;",
     "font-size: 14px; color: #3399FF; text-decoration: underline;"
   );
-};
-let createWebringList = (matchedSiteIndices) => {
-  const webringList = document.getElementById("webring-list");
-  webringList.innerHTML = "";
 
-  let firstHighlightedItem = null;
+  const desktop = window.matchMedia("(min-width: 1024px)");
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const inputs = [...document.querySelectorAll(".member-search input")];
+  const list = document.getElementById("webring-list");
+  const memberList = document.querySelector(".member-list");
+  const status = document.getElementById("search-status");
+  const rows = sites.map(makeMemberRow);
+  list.replaceChildren(...rows);
 
-  webringData.sites.forEach((site, index) => {
-    const displayUrl = formatUrl(site.website);
-
-    const listItem = document.createElement("div");
-    listItem.className = "grid grid-cols-12 sm:grid-cols-6 gap-3 sm:gap-6";
-    const isSearchItem =
-      matchedSiteIndices.includes(index) &&
-      matchedSiteIndices.length !== webringData.sites.length;
-    if (isSearchItem) {
-      listItem.className += " bg-mustard-500";
-    }
-
-    if (firstHighlightedItem === null && isSearchItem) {
-      firstHighlightedItem = listItem;
-    }
-
-    const name = document.createElement("span");
-    name.className = "col-span-5 sm:col-span-3 font-latinRomanCaps truncate";
-    name.textContent = site.name;
-    if (isSearchItem) {
-      name.className += " text-mustard-100"
-    }
-
-    const year = document.createElement("span");
-    year.className = "col-span-2 sm:col-span-1 text-right font-latinRoman";
-    year.textContent = site.year;
-    if (isSearchItem) {
-      year.className += " text-mustard-100"
-    }
-
-    const link = document.createElement("a");
-    link.href = site.website;
-    link.className =
-      "col-span-5 sm:col-span-2 font-latinMonoRegular underline truncate";
-    link.textContent = displayUrl;
-    if (isSearchItem) {
-      link.className += " text-mustard-100"
-    } else {
-      link.className += " text-mustard-500"
-    }
-
-    listItem.appendChild(name);
-    listItem.appendChild(year);
-    listItem.appendChild(link);
-    webringList.appendChild(listItem);
-  });
-
-  // Only scroll if there's a highlighted item
-  if (firstHighlightedItem) {
-    setTimeout(() => {
-      firstHighlightedItem.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 100);
+  const chartContainer = document.getElementById("chart-container");
+  function placeChart() {
+    const host = document.getElementById(desktop.matches ? "ring-desktop" : "ring-mobile");
+    host.append(chartContainer);
   }
-};
-function handleUrlFragment(searchInput) {
-  const fragment = window.location.hash.slice(1); // Remove the # symbol
-  if (fragment) {
-    searchInput.value = decodeURIComponent(fragment);
-    filterWebring(fragment);
-    const searchEvent = new Event("input");
-    searchInput.dispatchEvent(searchEvent);
-  }
-}
-function filterWebring(searchTerm) {
-  const searchLower = searchTerm.toLowerCase();
-  const matchedSiteIndices = [];
-  webringData.sites.forEach((site, index) => {
-    if (
-      site.name.toLowerCase().includes(searchLower) ||
-      fuzzyMatch(site.website.toLowerCase(), searchLower) ||
-      site.year.toString().includes(searchLower)
-    ) {
-      matchedSiteIndices.push(index);
-    }
-  });
-  createWebringList(matchedSiteIndices);
-}
-let navigateWebring = () => {
-  // https://cs.uwatering.com/#your-site-here?nav=next OR
-  // https://cs.uwatering.com/#your-site-here?nav=prev
-  const fragment = window.location.hash.slice(1); // #your-site-here?nav=
-  if (!fragment.includes("?")) return;
+  placeChart();
+  desktop.addEventListener("change", placeChart);
+  const chart = window.d3 ? makeRingChart(window.d3, chartContainer, sites, reducedMotion) : null;
 
-  const [currentSite, query] = fragment.split("?");
-  const params = new URLSearchParams(query);
-  const nav = params.get("nav");
-  const navTrimmed = nav ? nav.replace(/\/+$/, "").trim() : "";
-  if (!nav || !["next", "prev"].includes(navTrimmed)) return;
+  let hasActiveQuery = false;
+  let lastVisibleItems = [];
+  let visibleFocusFrame;
+  function scheduleVisibleFocus() {
+    if (!chart || hasActiveQuery || visibleFocusFrame !== undefined) return;
+    visibleFocusFrame = requestAnimationFrame(() => {
+      visibleFocusFrame = undefined;
+      if (hasActiveQuery) return;
 
-  const match = webringData.sites.filter((site) =>
-    fuzzyMatch(currentSite, site.website)
-  );
-  if (match.length === 0) return;
-  if (match.length > 1) {
-    throw new Error(
-      `Cannot calculate navigation state because mutiple URLs matched ${currentSite}`
-    );
+      let top = 0;
+      let bottom = window.innerHeight;
+      if (!desktop.matches) {
+        ({ top, bottom } = memberList.getBoundingClientRect());
+        const viewport = window.visualViewport;
+        if (viewport && viewport.scale === 1) {
+          top = Math.max(top, viewport.offsetTop);
+          bottom = Math.min(bottom, viewport.offsetTop + viewport.height);
+        }
+      }
+
+      const items = [];
+      if (top < bottom) {
+        rows.forEach((row, index) => {
+          const rect = row.getBoundingClientRect();
+          const overlap = Math.min(rect.bottom, bottom) - Math.max(rect.top, top);
+          if (overlap > 0 && rect.height > 0) items.push({ index, weight: Math.min(1, overlap / rect.height) });
+        });
+      }
+      if (items.length === lastVisibleItems.length && items.every(({ index, weight }, i) =>
+        index === lastVisibleItems[i].index && weight === lastVisibleItems[i].weight
+      )) return;
+      lastVisibleItems = items;
+      chart.focusVisible(items);
+    });
   }
 
-  const currIndex = webringData.sites.findIndex((site) =>
-    fuzzyMatch(currentSite, site.website)
-  );
-  const increment = navTrimmed === "next" ? 1 : -1;
-  let newIndex = (currIndex + increment) % webringData.sites.length;
-  if (newIndex < 0) newIndex = webringData.sites.length - 1;
-  if (!webringData.sites[newIndex]) return;
-
-  document.body.innerHTML = `
-  <main class="p-6 min-h-[100vh] w-[100vw] text-black-900">
-    <p class="font-latinMonoCondOblique">redirecting...</p>
-  </main>
-  `;
-  window.location.href = webringData.sites[newIndex].website;
-};
-
-document.addEventListener("DOMContentLoaded", () => {
-  if (window.location.hash.includes("?nav=")) {
-    navigateWebring();
+  if (chart) {
+    memberList.addEventListener("scroll", scheduleVisibleFocus, { passive: true });
+    window.addEventListener("scroll", scheduleVisibleFocus, { passive: true });
+    window.addEventListener("resize", scheduleVisibleFocus);
+    new ResizeObserver(scheduleVisibleFocus).observe(memberList);
   }
-  const desktopInput = document.getElementById("search");
-  const mobileInput = document.getElementById("search-mobile");
+  const revealMatch = setupDrawer(desktop, memberList, scheduleVisibleFocus);
 
-  logConsoleMessage();
-  createWebringList(webringData.sites);
-  handleUrlFragment(desktopInput);
-  handleUrlFragment(mobileInput);
+  function search(value, scroll = false) {
+    for (const input of inputs) {
+      if (input.value !== value) input.value = value;
+      input.nextElementSibling.hidden = !value;
+    }
 
-  desktopInput.addEventListener("input", (e) => {
-    filterWebring(e.target.value);
+    const query = value.trim();
+    hasActiveQuery = Boolean(query);
+    const matches = sites.map(site => Boolean(query && matchesMember(site, query)));
+    const firstMatch = matches.indexOf(true);
+    const noResults = Boolean(query && firstMatch === -1);
+    rows.forEach((row, index) => {
+      row.toggleAttribute("data-match", matches[index]);
+      row.hidden = noResults;
+    });
+    const message = noResults ? "No matching members." : "";
+    if (status.textContent !== message) status.textContent = message;
+    chart?.highlight(matches, hasActiveQuery);
+    scheduleVisibleFocus();
+
+    if (scroll && firstMatch !== -1) {
+      revealMatch(rows[firstMatch], reducedMotion.matches ? "instant" : "smooth");
+    }
+  }
+
+  for (const input of inputs) {
+    input.addEventListener("input", () => search(input.value, true));
+    input.nextElementSibling.addEventListener("click", () => {
+      search("");
+      input.focus({ preventScroll: true });
+    });
+  }
+
+  window.addEventListener("hashchange", () => {
+    const next = resolveFragment(location.hash, sites);
+    if (next.destination) location.assign(next.destination);
+    else search(next.query, true);
   });
-  mobileInput.addEventListener("input", (e) => {
-    filterWebring(e.target.value);
-  });
-  window.addEventListener("hashChange", () => {
-    handleUrlFragment(desktopInput);
-    handleUrlFragment(mobileInput);
-  });
-  window.addEventListener("hashchange", navigateWebring);
+  search(fragment.query, true);
 });
