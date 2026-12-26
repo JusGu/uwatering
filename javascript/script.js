@@ -19,7 +19,7 @@ function makeMemberRow(site) {
   return row;
 }
 
-function setupDrawer() {
+function setupDrawer(desktop) {
   const dock = document.querySelector(".ring-dock");
   const toggle = document.getElementById("ring-toggle");
   const info = document.getElementById("ring-info");
@@ -35,20 +35,19 @@ function setupDrawer() {
     info.inert = !open;
   }
   toggle.addEventListener("click", () => setOpen(dock.dataset.open === "false"));
-  search.addEventListener("focusin", () => setOpen(false));
+  search.addEventListener("focusin", () => {
+    if (dock.dataset.open === "true") setOpen(false);
+  });
 
   let frame;
   function syncViewport() {
     if (frame !== undefined) return;
     frame = requestAnimationFrame(() => {
       frame = undefined;
-      if (!dock.offsetHeight || viewport.scale !== 1) {
+      if (desktop.matches || viewport.scale !== 1) {
         page.style.removeProperty("--viewport-height");
         page.style.removeProperty("--viewport-top");
         return;
-      }
-      if (search.contains(document.activeElement) && (window.scrollX || window.scrollY)) {
-        window.scrollTo({ top: 0, left: 0, behavior: "instant" });
       }
       page.style.setProperty("--viewport-height", `${viewport.height}px`);
       page.style.setProperty("--viewport-top", `${viewport.offsetTop}px`);
@@ -57,15 +56,12 @@ function setupDrawer() {
   if (viewport) {
     viewport.addEventListener("resize", syncViewport);
     viewport.addEventListener("scroll", syncViewport);
-    window.addEventListener("scroll", () => {
-      if (search.contains(document.activeElement)) syncViewport();
-    }, { passive: true });
-    search.addEventListener("focusin", syncViewport);
+    desktop.addEventListener("change", syncViewport);
     syncViewport();
   }
 
   return function revealMatch(row, behavior) {
-    if (!dock.offsetHeight) {
+    if (desktop.matches) {
       row.scrollIntoView({ block: "center", behavior });
       return;
     }
@@ -103,7 +99,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const rows = sites.map(makeMemberRow);
   list.replaceChildren(...rows);
 
-  const revealMatch = setupDrawer();
+  const revealMatch = setupDrawer(desktop);
   const chartContainer = document.getElementById("chart-container");
   function placeChart() {
     const host = document.getElementById(desktop.matches ? "ring-desktop" : "ring-mobile");
