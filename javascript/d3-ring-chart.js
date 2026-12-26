@@ -180,7 +180,11 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
       circles.attr("fill", nodeColor);
       const count = matchingNodes.length;
       const total = `${nodes.length} ${nodes.length === 1 ? "site" : "sites"}`;
-      stats.text(hasQuery ? `${total} | Highlighted: ${count}` : total);
+      if (count > 0) {
+        stats.text(`${count}/${total} highlighted`);
+      } else {
+        stats.text(hasQuery ? `${total} | Highlighted: 0` : total);
+      }
       sizeStatsBackground();
       fit(true);
     },
