@@ -15,6 +15,7 @@
     src: url("../webAssets/fonts/LMMonoCaps10-Regular.woff2") format("woff2");
     font-weight: normal;
     font-style: normal;
+    font-display: swap;
   }
   @font-face {
     font-family: "latin-mono-cond-oblique";
@@ -29,6 +30,7 @@
     src: url("../webAssets/fonts/LMRoman10-Regular.woff2") format("woff2");
     font-weight: normal;
     font-style: normal;
+    font-display: swap;
   }
   @font-face {
     font-family: "latin-roman-caps";
@@ -36,6 +38,7 @@
     font-weight: normal;
     font-style: normal;
     font-variant: small-caps;
+    font-display: swap;
   }
   @font-face {
     font-family: "latin-roman-dunhill-oblique";

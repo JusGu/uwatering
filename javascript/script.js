@@ -1,5 +1,17 @@
-import { makeRingChart } from "./d3-ring-chart.js";
 import { formatUrl, matchesMember, resolveFragment } from "./helpers.js";
+
+function loadD3() {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://d3js.org/d3.v7.min.js";
+    script.addEventListener("load", () => resolve(window.d3), { once: true });
+    script.addEventListener("error", () => {
+      script.remove();
+      reject(new Error("Could not load D3."));
+    }, { once: true });
+    document.head.append(script);
+  });
+}
 
 function makeMemberRow(site) {
   const row = document.createElement("div");
@@ -19,7 +31,7 @@ function makeMemberRow(site) {
   return row;
 }
 
-function setupDrawer(desktop, list, scheduleVisibleFocus) {
+function setupDrawer(desktop, list, scheduleVisibleFocus, onOpen) {
   const dock = document.querySelector(".ring-dock");
   const toggle = document.getElementById("ring-toggle");
   const info = document.getElementById("ring-info");
@@ -31,6 +43,7 @@ function setupDrawer(desktop, list, scheduleVisibleFocus) {
     toggle.setAttribute("aria-expanded", String(open));
     toggle.lastElementChild.textContent = open ? "CLOSE" : "MORE INFO";
     info.inert = !open;
+    if (open && !desktop.matches) onOpen();
     scheduleVisibleFocus();
   }
   toggle.addEventListener("click", () => setOpen(dock.dataset.open === "false"));
@@ -92,7 +105,7 @@ function setupDrawer(desktop, list, scheduleVisibleFocus) {
   return revealMatch;
 }
 
-document.addEventListener("DOMContentLoaded", () => {
+function initDirectory() {
   const sites = webringData.sites;
   const fragment = resolveFragment(location.hash, sites);
   if (fragment.destination) {
@@ -123,11 +136,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const host = document.getElementById(desktop.matches ? "ring-desktop" : "ring-mobile");
     host.append(chartContainer);
   }
-  placeChart();
-  desktop.addEventListener("change", placeChart);
-  const chart = window.d3 ? makeRingChart(window.d3, chartContainer, sites, reducedMotion) : null;
 
+  let chart;
+  let chartPromise;
   let hasActiveQuery = false;
+  let matches = [];
   let lastVisibleItems = [];
   let visibleFocusFrame;
   function scheduleVisibleFocus() {
@@ -163,13 +176,34 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  if (chart) {
-    memberList.addEventListener("scroll", scheduleVisibleFocus, { passive: true });
-    window.addEventListener("scroll", scheduleVisibleFocus, { passive: true });
-    window.addEventListener("resize", scheduleVisibleFocus);
-    new ResizeObserver(scheduleVisibleFocus).observe(memberList);
+  function loadChart() {
+    chartPromise ??= Promise.all([
+      window.d3 || loadD3(),
+      import("./d3-ring-chart.js"),
+    ]).then(([d3, { makeRingChart }]) => {
+      chart = makeRingChart(d3, chartContainer, sites, reducedMotion);
+      chart.highlight(matches, hasActiveQuery);
+      memberList.addEventListener("scroll", scheduleVisibleFocus, { passive: true });
+      window.addEventListener("scroll", scheduleVisibleFocus, { passive: true });
+      window.addEventListener("resize", scheduleVisibleFocus);
+      new ResizeObserver(scheduleVisibleFocus).observe(memberList);
+      scheduleVisibleFocus();
+    }, () => {
+      chartPromise = undefined;
+    });
   }
-  const revealMatch = setupDrawer(desktop, memberList, scheduleVisibleFocus);
+
+  function updateChartHost() {
+    placeChart();
+    if (desktop.matches && !chartPromise) {
+      requestAnimationFrame(() => setTimeout(() => {
+        if (desktop.matches) loadChart();
+      }, 0));
+    }
+  }
+  updateChartHost();
+  desktop.addEventListener("change", updateChartHost);
+  const revealMatch = setupDrawer(desktop, memberList, scheduleVisibleFocus, loadChart);
 
   function search(value, scroll = false) {
     for (const input of inputs) {
@@ -179,7 +213,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const query = value.trim();
     hasActiveQuery = Boolean(query);
-    const matches = sites.map(site => Boolean(query && matchesMember(site, query)));
+    matches = sites.map(site => Boolean(query && matchesMember(site, query)));
     const firstMatch = matches.indexOf(true);
     const noResults = Boolean(query && firstMatch === -1);
     rows.forEach((row, index) => {
@@ -210,4 +244,10 @@ document.addEventListener("DOMContentLoaded", () => {
     else search(next.query, true);
   });
   search(fragment.query, true);
-});
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initDirectory, { once: true });
+} else {
+  initDirectory();
+}
