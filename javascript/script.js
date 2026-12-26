@@ -19,11 +19,10 @@ function makeMemberRow(site) {
   return row;
 }
 
-function setupDrawer(desktop) {
+function setupDrawer(desktop, list, scheduleVisibleFocus) {
   const dock = document.querySelector(".ring-dock");
   const toggle = document.getElementById("ring-toggle");
   const info = document.getElementById("ring-info");
-  const list = document.querySelector(".member-list");
   const search = document.querySelector(".search-mobile");
   const viewport = window.visualViewport;
 
@@ -32,6 +31,7 @@ function setupDrawer(desktop) {
     toggle.setAttribute("aria-expanded", String(open));
     toggle.lastElementChild.textContent = open ? "CLOSE" : "MORE INFO";
     info.inert = !open;
+    scheduleVisibleFocus();
   }
   toggle.addEventListener("click", () => setOpen(dock.dataset.open === "false"));
   search.addEventListener("focusin", () => {
@@ -66,6 +66,7 @@ function setupDrawer(desktop) {
       if (frame !== undefined) return;
       frame = requestAnimationFrame(() => {
         frame = undefined;
+        scheduleVisibleFocus();
         const inset = !desktop.matches && viewport.scale === 1
           ? Math.max(0, Math.ceil(list.getBoundingClientRect().bottom - (viewport.offsetTop + viewport.height)))
           : 0;
@@ -112,11 +113,11 @@ document.addEventListener("DOMContentLoaded", () => {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const inputs = [...document.querySelectorAll(".member-search input")];
   const list = document.getElementById("webring-list");
+  const memberList = document.querySelector(".member-list");
   const status = document.getElementById("search-status");
   const rows = sites.map(makeMemberRow);
   list.replaceChildren(...rows);
 
-  const revealMatch = setupDrawer(desktop);
   const chartContainer = document.getElementById("chart-container");
   function placeChart() {
     const host = document.getElementById(desktop.matches ? "ring-desktop" : "ring-mobile");
@@ -126,6 +127,47 @@ document.addEventListener("DOMContentLoaded", () => {
   desktop.addEventListener("change", placeChart);
   const chart = window.d3 ? makeRingChart(window.d3, chartContainer, sites, reducedMotion) : null;
 
+  let hasActiveQuery = false;
+  let lastVisibleIndices = [];
+  let visibleFocusTimer;
+  function scheduleVisibleFocus() {
+    if (!chart || hasActiveQuery) return;
+    clearTimeout(visibleFocusTimer);
+    visibleFocusTimer = setTimeout(() => {
+      if (hasActiveQuery) return;
+
+      let top = 0;
+      let bottom = window.innerHeight;
+      if (!desktop.matches) {
+        ({ top, bottom } = memberList.getBoundingClientRect());
+        const viewport = window.visualViewport;
+        if (viewport && viewport.scale === 1) {
+          top = Math.max(top, viewport.offsetTop);
+          bottom = Math.min(bottom, viewport.offsetTop + viewport.height);
+        }
+      }
+
+      const indices = [];
+      if (top < bottom) {
+        rows.forEach((row, index) => {
+          const rect = row.getBoundingClientRect();
+          if (rect.bottom > rect.top && rect.top < bottom && rect.bottom > top) indices.push(index);
+        });
+      }
+      if (indices.length === lastVisibleIndices.length && indices.every((index, i) => index === lastVisibleIndices[i])) return;
+      lastVisibleIndices = indices;
+      chart.focusVisible(indices);
+    }, 120);
+  }
+
+  if (chart) {
+    memberList.addEventListener("scroll", scheduleVisibleFocus, { passive: true });
+    window.addEventListener("scroll", scheduleVisibleFocus, { passive: true });
+    window.addEventListener("resize", scheduleVisibleFocus);
+    new ResizeObserver(scheduleVisibleFocus).observe(memberList);
+  }
+  const revealMatch = setupDrawer(desktop, memberList, scheduleVisibleFocus);
+
   function search(value, scroll = false) {
     for (const input of inputs) {
       if (input.value !== value) input.value = value;
@@ -133,6 +175,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const query = value.trim();
+    hasActiveQuery = Boolean(query);
     const matches = sites.map(site => Boolean(query && matchesMember(site, query)));
     const firstMatch = matches.indexOf(true);
     const noResults = Boolean(query && firstMatch === -1);
@@ -142,7 +185,8 @@ document.addEventListener("DOMContentLoaded", () => {
     });
     const message = noResults ? "No matching members." : "";
     if (status.textContent !== message) status.textContent = message;
-    chart?.highlight(matches, Boolean(query));
+    chart?.highlight(matches, hasActiveQuery);
+    scheduleVisibleFocus();
 
     if (scroll && firstMatch !== -1) {
       revealMatch(rows[firstMatch], reducedMotion.matches ? "instant" : "smooth");

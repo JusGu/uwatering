@@ -4,7 +4,9 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
   const nodeRadius = 9;
   const defaultNodeColor = "#8a735c";
   const highlightedNodeColor = "#8a4800";
+  let hasActiveQuery = false;
   let matchingNodes = [];
+  let visibleNodes = [];
   let width = 0;
   let height = 0;
 
@@ -93,7 +95,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     .text(member => member.website.replace(/^https?:\/\//, ""));
 
   function updateLabels() {
-    labels.attr("display", member => showAllLabels || matchingNodes.includes(member) ? null : "none");
+    labels.attr("display", member => showAllLabels || isFocused(member) ? null : "none");
   }
 
   drift.call(zoom);
@@ -143,8 +145,20 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
       member.fy = null;
     }));
 
+  function isFocused(member) {
+    return (hasActiveQuery ? matchingNodes : visibleNodes).includes(member);
+  }
+
   function nodeColor(member) {
-    return matchingNodes.includes(member) ? highlightedNodeColor : defaultNodeColor;
+    return isFocused(member) ? highlightedNodeColor : defaultNodeColor;
+  }
+
+  function updateNodes() {
+    const focusedRadius = hasActiveQuery ? 11 : 10.5;
+    circles
+      .attr("fill", nodeColor)
+      .attr("r", member => isFocused(member) ? focusedRadius : nodeRadius);
+    updateLabels();
   }
 
   function draw() {
@@ -159,12 +173,16 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
 
   function fit(animate) {
     if (!width || !height || !nodes.length) return;
-    const selected = matchingNodes.length ? matchingNodes : nodes;
-    const padding = matchingNodes.length ? 100 : 50;
+    const focused = hasActiveQuery ? matchingNodes : visibleNodes;
+    const selected = focused.length ? focused : nodes;
+    const padding = hasActiveQuery && focused.length ? 100 : 50;
     const [minX, maxX] = d3.extent(selected, member => member.x);
     const [minY, maxY] = d3.extent(selected, member => member.y);
     const fitScale = Math.min(4, width / (maxX - minX + 2 * padding), height / (maxY - minY + 2 * padding));
-    const scale = matchingNodes.length ? Math.max(0.35, Math.min(2.2, fitScale)) : Math.max(0.65, fitScale);
+    let scale = Math.max(0.65, fitScale);
+    if (focused.length) {
+      scale = hasActiveQuery ? Math.max(0.35, Math.min(2.2, fitScale)) : Math.max(0.55, Math.min(1.4, fitScale));
+    }
     const transform = d3.zoomIdentity.translate(width / 2, height / 2).scale(scale)
       .translate(-(minX + maxX) / 2, -(minY + maxY) / 2);
     drift.interrupt();
@@ -192,12 +210,16 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
   measure();
 
   return {
+    focusVisible(indices) {
+      if (hasActiveQuery) return;
+      visibleNodes = indices.map(index => nodes[index]);
+      updateNodes();
+      fit(true);
+    },
     highlight(matches, hasQuery) {
+      hasActiveQuery = hasQuery;
       matchingNodes = nodes.filter(member => matches[member.memberIndex]);
-      circles
-        .attr("fill", nodeColor)
-        .attr("r", member => matchingNodes.includes(member) ? 11 : nodeRadius);
-      updateLabels();
+      updateNodes();
       const count = matchingNodes.length;
       const total = `${nodes.length} ${nodes.length === 1 ? "site" : "sites"}`;
       if (count > 0) {
