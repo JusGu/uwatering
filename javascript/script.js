@@ -25,6 +25,7 @@ function setupDrawer(desktop) {
   const info = document.getElementById("ring-info");
   const list = document.querySelector(".member-list");
   const search = document.querySelector(".search-mobile");
+  const viewport = window.visualViewport;
 
   function setOpen(open) {
     dock.dataset.open = String(open);
@@ -37,7 +38,7 @@ function setupDrawer(desktop) {
     if (dock.dataset.open === "true") setOpen(false);
   });
 
-  return function revealMatch(row, behavior) {
+  function revealMatch(row, behavior) {
     if (desktop.matches) {
       row.scrollIntoView({ block: "center", behavior });
       return;
@@ -53,7 +54,39 @@ function setupDrawer(desktop) {
       );
       list.scrollTo({ top: targetTop, behavior });
     }
-  };
+  }
+
+  if (viewport) {
+    let frame;
+    let visibleHeight = Infinity;
+    function syncListViewport() {
+      if (frame !== undefined) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        const bottom = viewport.offsetTop + viewport.height;
+        const next = !desktop.matches && viewport.scale === 1 && bottom < window.innerHeight
+          ? Math.max(0, Math.floor(bottom - list.getBoundingClientRect().top))
+          : Infinity;
+        if (next === visibleHeight) return;
+
+        if (next === Infinity) list.style.removeProperty("--visible-list-height");
+        else list.style.setProperty("--visible-list-height", `${next}px`);
+
+        const shrinking = next < visibleHeight;
+        visibleHeight = next;
+        if (shrinking && search.contains(document.activeElement)) {
+          const match = list.querySelector("[data-match]");
+          if (match) revealMatch(match, "instant");
+        }
+      });
+    }
+    viewport.addEventListener("resize", syncListViewport);
+    viewport.addEventListener("scroll", syncListViewport);
+    desktop.addEventListener("change", syncListViewport);
+    syncListViewport();
+  }
+
+  return revealMatch;
 }
 
 document.addEventListener("DOMContentLoaded", () => {
