@@ -189,6 +189,13 @@
   .webring-brand { flex-shrink: 0; padding-block: calc(12px + env(safe-area-inset-top)) 4px; }
   .webring-brand img { width: 160px; }
   .member-directory {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .member-list {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
@@ -202,7 +209,7 @@
     margin: 0 auto 8px;
   }
 
-  .member-columns { margin-top: 0.35rem; font-size: 0.95rem; }
+  .member-columns { flex-shrink: 0; margin-top: 0.35rem; font-size: 0.95rem; }
   .member-columns, .member-row { grid-template-columns: minmax(0, 1fr) 2.75rem minmax(0, 1fr); }
 
   .ring-dock {

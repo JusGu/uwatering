@@ -24,7 +24,7 @@ function setupDrawer(desktop) {
   const toggle = document.getElementById("ring-toggle");
   const info = document.getElementById("ring-info");
   const page = document.querySelector(".webring-page");
-  const directory = document.querySelector(".member-directory");
+  const list = document.querySelector(".member-list");
   const search = dock.querySelector(".search-mobile");
   const viewport = window.visualViewport;
 
@@ -66,10 +66,10 @@ function setupDrawer(desktop) {
       return;
     }
 
-    const { top, bottom } = directory.getBoundingClientRect();
+    const { top, bottom } = list.getBoundingClientRect();
     const rect = row.getBoundingClientRect();
     if (bottom > top && (rect.top < top || rect.bottom > bottom)) {
-      directory.scrollBy({ top: (rect.top + rect.bottom - top - bottom) / 2, behavior });
+      list.scrollBy({ top: (rect.top + rect.bottom - top - bottom) / 2, behavior });
     }
   };
 }
