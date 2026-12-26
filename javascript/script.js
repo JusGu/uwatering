@@ -128,12 +128,12 @@ document.addEventListener("DOMContentLoaded", () => {
   const chart = window.d3 ? makeRingChart(window.d3, chartContainer, sites, reducedMotion) : null;
 
   let hasActiveQuery = false;
-  let lastVisibleIndices = [];
-  let visibleFocusTimer;
+  let lastVisibleItems = [];
+  let visibleFocusFrame;
   function scheduleVisibleFocus() {
-    if (!chart || hasActiveQuery) return;
-    clearTimeout(visibleFocusTimer);
-    visibleFocusTimer = setTimeout(() => {
+    if (!chart || hasActiveQuery || visibleFocusFrame !== undefined) return;
+    visibleFocusFrame = requestAnimationFrame(() => {
+      visibleFocusFrame = undefined;
       if (hasActiveQuery) return;
 
       let top = 0;
@@ -147,17 +147,20 @@ document.addEventListener("DOMContentLoaded", () => {
         }
       }
 
-      const indices = [];
+      const items = [];
       if (top < bottom) {
         rows.forEach((row, index) => {
           const rect = row.getBoundingClientRect();
-          if (rect.bottom > rect.top && rect.top < bottom && rect.bottom > top) indices.push(index);
+          const overlap = Math.min(rect.bottom, bottom) - Math.max(rect.top, top);
+          if (overlap > 0 && rect.height > 0) items.push({ index, weight: Math.min(1, overlap / rect.height) });
         });
       }
-      if (indices.length === lastVisibleIndices.length && indices.every((index, i) => index === lastVisibleIndices[i])) return;
-      lastVisibleIndices = indices;
-      chart.focusVisible(indices);
-    }, 120);
+      if (items.length === lastVisibleItems.length && items.every(({ index, weight }, i) =>
+        index === lastVisibleItems[i].index && weight === lastVisibleItems[i].weight
+      )) return;
+      lastVisibleItems = items;
+      chart.focusVisible(items);
+    });
   }
 
   if (chart) {
