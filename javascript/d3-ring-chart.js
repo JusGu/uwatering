@@ -3,7 +3,9 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
   const links = nodes.map((_, index) => ({ source: index, target: (index + 1) % nodes.length }));
   const nodeRadius = 9;
   const ringRadius = 14;
+  const ringStrokeWidth = 2;
   const defaultNodeColor = "#8a735c";
+  const highlightedNodeColor = "#B26500";
   const hoverNodeColor = "#B52828";
   let hasActiveQuery = false;
   let matchingNodes = [];
@@ -75,18 +77,13 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     .attr("stroke-width", 1.5)
     .attr("vector-effect", "non-scaling-stroke");
   const node = graph.append("g").selectAll("g").data(nodes).join("g");
-  const rings = node.append("g")
+  const rings = node.append("circle")
+    .attr("r", ringRadius)
     .attr("fill", "none")
+    .attr("stroke", highlightedNodeColor)
+    .attr("stroke-width", ringStrokeWidth)
     .attr("pointer-events", "none")
     .attr("display", "none");
-  rings.append("circle")
-    .attr("r", ringRadius)
-    .attr("stroke", defaultNodeColor)
-    .attr("stroke-width", 4);
-  rings.append("circle")
-    .attr("r", ringRadius)
-    .attr("stroke", "var(--search-match-text)")
-    .attr("stroke-width", 2);
   const circles = node.append("circle")
     .attr("r", nodeRadius)
     .attr("fill", defaultNodeColor)
@@ -140,7 +137,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
       const sx = x + member.x * k;
       const sy = y + member.y * k;
       const match = isSearchMatch(member);
-      const radius = (match ? ringRadius + 2 : nodeRadius + 0.75) * k;
+      const radius = (match ? ringRadius + ringStrokeWidth / 2 : nodeRadius + 0.75) * k;
       const dot = { member, left: sx - radius, top: sy - radius, right: sx + radius, bottom: sy + radius };
       if (!overlaps(dot, viewport)) continue;
       dots.push(dot);

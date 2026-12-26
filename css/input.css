@@ -53,7 +53,6 @@
   --gold: #8a4800;
   --paper: #fffefb;
   --line: #ded3c2;
-  --search-match-text: theme("colors.mustard.100");
   min-height: 100dvh;
   padding: 24px;
   overflow-x: clip;
@@ -119,7 +118,7 @@
 .member-row > :nth-child(2) { font-variant-numeric: tabular-nums; }
 .member-row[data-match] {
   background: theme("colors.mustard.500");
-  color: var(--search-match-text);
+  color: theme("colors.mustard.100");
 }
 .webring-page .member-row[data-match] > a { color: inherit; }
 
