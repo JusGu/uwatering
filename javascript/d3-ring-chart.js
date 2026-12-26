@@ -108,6 +108,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     .attr("dy", 5)
     .attr("fill", "#3d3226")
     .attr("font-size", 16)
+    .style("pointer-events", "none")
     .text(member => member.website.replace(/^https?:\/\//, ""));
 
   function updateLabels() {
