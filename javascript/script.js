@@ -45,12 +45,15 @@ function setupDrawer(desktop) {
     }
 
     const { top, bottom } = list.getBoundingClientRect();
+    const visibleBottom = viewport && viewport.scale === 1
+      ? Math.min(bottom, viewport.offsetTop + viewport.height)
+      : bottom;
     const rect = row.getBoundingClientRect();
-    if (bottom > top && (rect.top < top || rect.bottom > bottom)) {
+    if (visibleBottom > top && (rect.top < top || rect.bottom > visibleBottom)) {
       const maxTop = Math.max(0, list.scrollHeight - list.clientHeight);
       const targetTop = Math.min(
         maxTop,
-        Math.max(0, list.scrollTop + (rect.top + rect.bottom - top - bottom) / 2)
+        Math.max(0, list.scrollTop + (rect.top + rect.bottom - top - visibleBottom) / 2)
       );
       list.scrollTo({ top: targetTop, behavior });
     }
@@ -58,23 +61,22 @@ function setupDrawer(desktop) {
 
   if (viewport) {
     let frame;
-    let visibleHeight = Infinity;
+    let keyboardInset = 0;
     function syncListViewport() {
       if (frame !== undefined) return;
       frame = requestAnimationFrame(() => {
         frame = undefined;
-        const bottom = viewport.offsetTop + viewport.height;
-        const next = !desktop.matches && viewport.scale === 1 && bottom < window.innerHeight
-          ? Math.max(0, Math.floor(bottom - list.getBoundingClientRect().top))
-          : Infinity;
-        if (next === visibleHeight) return;
+        const inset = !desktop.matches && viewport.scale === 1
+          ? Math.max(0, Math.ceil(list.getBoundingClientRect().bottom - (viewport.offsetTop + viewport.height)))
+          : 0;
+        if (inset === keyboardInset) return;
 
-        if (next === Infinity) list.style.removeProperty("--visible-list-height");
-        else list.style.setProperty("--visible-list-height", `${next}px`);
+        if (inset === 0) list.style.removeProperty("--keyboard-inset");
+        else list.style.setProperty("--keyboard-inset", `${inset}px`);
 
-        const shrinking = next < visibleHeight;
-        visibleHeight = next;
-        if (shrinking && search.contains(document.activeElement)) {
+        const grew = inset > keyboardInset;
+        keyboardInset = inset;
+        if (grew && search.contains(document.activeElement)) {
           const match = list.querySelector("[data-match]");
           if (match) revealMatch(match, "instant");
         }
