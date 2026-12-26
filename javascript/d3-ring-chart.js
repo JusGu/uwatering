@@ -158,8 +158,8 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     candidates.sort((a, b) => Number(b.match) - Number(a.match) || a.distance - b.distance);
     const placed = [];
     const next = new Set();
-    for (const { member, box } of candidates) {
-      if (dots.some(dot => dot.member !== member && overlaps(dot, box)) ||
+    for (const { member, match, box } of candidates) {
+      if ((!match && dots.some(dot => dot.member !== member && overlaps(dot, box))) ||
           placed.some(other => overlaps(other, box))) continue;
       placed.push(box);
       next.add(member);
