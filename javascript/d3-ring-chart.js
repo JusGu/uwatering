@@ -3,7 +3,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
   const links = nodes.map((_, index) => ({ source: index, target: (index + 1) % nodes.length }));
   const nodeRadius = 9;
   const defaultNodeColor = "#8a735c";
-  const highlightedNodeColor = "#8a4800";
+  const highlightedNodeColor = "#B52828";
   let hasActiveQuery = false;
   let matchingNodes = [];
   let visibleNodes = new Map();
@@ -26,8 +26,12 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
   let hovering = false;
   let dragging = false;
   let zooming = false;
+  let userZooming = false;
   let visible = false;
   let showAllLabels = true;
+  let scrollTarget;
+  let scrollFrame;
+  let scrollFrameTime;
 
   function updateDrift() {
     drift.attr("data-idle", visible && !document.hidden && !hovering && !dragging && !zooming ? "" : null);
@@ -49,7 +53,11 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     });
 
   const zoom = d3.zoom().scaleExtent([0.08, 4])
-    .on("start", () => {
+    .on("start", event => {
+      if (event.sourceEvent) {
+        userZooming = true;
+        stopScrollFollow();
+      }
       zooming = true;
       updateDrift();
     })
@@ -63,6 +71,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     })
     .on("end", () => {
       zooming = false;
+      userZooming = false;
       updateDrift();
     });
   const lines = graph.append("g").selectAll("line").data(links).join("line")
@@ -70,6 +79,13 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     .attr("stroke-width", 1.5)
     .attr("vector-effect", "non-scaling-stroke");
   const node = graph.append("g").selectAll("g").data(nodes).join("g");
+  const rings = node.append("circle")
+    .attr("r", 14)
+    .attr("fill", "none")
+    .attr("stroke", highlightedNodeColor)
+    .attr("stroke-width", 2)
+    .attr("pointer-events", "none")
+    .attr("display", "none");
   const circles = node.append("circle")
     .attr("r", nodeRadius)
     .attr("fill", defaultNodeColor)
@@ -82,20 +98,22 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     .on("pointerenter", function () {
       if (canHover.matches) d3.select(this).attr("fill", highlightedNodeColor);
     })
-    .on("pointerleave", function (_, member) {
-      d3.select(this).attr("fill", nodeColor(member));
+    .on("pointerleave", function () {
+      d3.select(this).attr("fill", defaultNodeColor);
     });
 
   const labels = node.append("text")
     .attr("class", "font-latinMonoCondOblique")
-    .attr("dx", 15)
-    .attr("dy", 4)
+    .attr("dx", 17)
+    .attr("dy", 5)
     .attr("fill", "#3d3226")
-    .attr("font-size", 13)
+    .attr("font-size", 16)
     .text(member => member.website.replace(/^https?:\/\//, ""));
 
   function updateLabels() {
-    labels.attr("display", member => showAllLabels || isFocused(member) ? null : "none");
+    labels.attr("display", member =>
+      showAllLabels || (hasActiveQuery ? isSearchMatch(member) : visibleNodes.has(member)) ? null : "none"
+    );
   }
 
   drift.call(zoom);
@@ -125,6 +143,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
 
   node.call(d3.drag()
     .on("start", (event, member) => {
+      stopScrollFollow();
       if (!event.active) simulation.alphaTarget(0.3).restart();
       dragging = true;
       updateDrift();
@@ -145,20 +164,8 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
       member.fy = null;
     }));
 
-  function isFocused(member) {
-    return hasActiveQuery ? matchingNodes.includes(member) : visibleNodes.has(member);
-  }
-
-  function nodeColor(member) {
-    return isFocused(member) ? highlightedNodeColor : defaultNodeColor;
-  }
-
-  function updateNodes() {
-    const focusedRadius = hasActiveQuery ? 11 : 10.5;
-    circles
-      .attr("fill", nodeColor)
-      .attr("r", member => isFocused(member) ? focusedRadius : nodeRadius);
-    updateLabels();
+  function isSearchMatch(member) {
+    return hasActiveQuery && matchingNodes.includes(member);
   }
 
   function draw() {
@@ -198,7 +205,36 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     return { cx, cy, spanX: 2 * radiusX, spanY: 2 * radiusY };
   }
 
-  function fit(animate) {
+  function stopScrollFollow() {
+    if (scrollFrame !== undefined) cancelAnimationFrame(scrollFrame);
+    scrollFrame = undefined;
+    scrollFrameTime = undefined;
+    scrollTarget = undefined;
+  }
+
+  function stepScrollFollow(time) {
+    const target = scrollTarget;
+    const { x, y, k } = d3.zoomTransform(drift.node());
+    if (Math.abs(target.x - x) <= 0.5 && Math.abs(target.y - y) <= 0.5 && Math.abs(target.k - k) <= 0.002) {
+      stopScrollFollow();
+      drift.call(zoom.transform, target);
+      return;
+    }
+
+    const frameDuration = 1000 / 60;
+    const elapsed = scrollFrameTime === undefined ? frameDuration : time - scrollFrameTime;
+    const progress = 1 - 0.88 ** (elapsed / frameDuration);
+    scrollFrameTime = time;
+    const next = d3.zoomIdentity
+      .translate(x + (target.x - x) * progress, y + (target.y - y) * progress)
+      .scale(k + (target.k - k) * progress);
+    drift.call(zoom.transform, next);
+    scrollFrame = requestAnimationFrame(stepScrollFollow);
+  }
+
+  function fit(mode = "instant") {
+    if (mode === "scroll" && (dragging || userZooming)) return;
+    if (mode !== "scroll" || reducedMotion.matches) stopScrollFollow();
     if (!width || !height || !nodes.length) return;
     const hasMatches = hasActiveQuery && matchingNodes.length > 0;
     const hasVisibleFocus = !hasActiveQuery && visibleNodes.size > 0;
@@ -209,9 +245,17 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     const scale = Math.max(minScale, Math.min(maxScale, width / (spanX + 2 * padding), height / (spanY + 2 * padding)));
     const transform = d3.zoomIdentity.translate(width / 2, height / 2).scale(scale)
       .translate(-cx, -cy);
+    if (mode === "scroll" && !reducedMotion.matches) {
+      scrollTarget = transform;
+      if (scrollFrame === undefined) {
+        drift.interrupt();
+        scrollFrame = requestAnimationFrame(stepScrollFollow);
+      }
+      return;
+    }
     drift.interrupt();
-    if (animate && !reducedMotion.matches) {
-      drift.transition().duration(260).ease(d3.easeCubicOut).call(zoom.transform, transform);
+    if (mode === "animate" && !reducedMotion.matches) {
+      drift.transition().duration(500).ease(d3.easeCubicOut).call(zoom.transform, transform);
     } else {
       drift.call(zoom.transform, transform);
     }
@@ -227,7 +271,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     hitArea.attr("width", width + 8).attr("height", height + 8);
     stats.attr("y", height - 13);
     statsBackground.attr("y", height - 30);
-    fit(false);
+    fit();
   }
 
   new ResizeObserver(measure).observe(container);
@@ -239,13 +283,14 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
       const next = new Map(items.map(({ index, weight }) => [nodes[index], weight]));
       const changedNodes = next.size !== visibleNodes.size || items.some(({ index }) => !visibleNodes.has(nodes[index]));
       visibleNodes = next;
-      if (changedNodes) updateNodes();
-      fit(false);
+      if (changedNodes && !showAllLabels) updateLabels();
+      fit("scroll");
     },
     highlight(matches, hasQuery) {
       hasActiveQuery = hasQuery;
       matchingNodes = nodes.filter(member => matches[member.memberIndex]);
-      updateNodes();
+      rings.attr("display", member => isSearchMatch(member) ? null : "none");
+      updateLabels();
       const count = matchingNodes.length;
       const total = `${nodes.length} ${nodes.length === 1 ? "site" : "sites"}`;
       if (count > 0) {
@@ -254,7 +299,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
         stats.text(hasQuery ? `${total} | Highlighted: 0` : total);
       }
       sizeStatsBackground();
-      fit(true);
+      fit("animate");
     },
   };
 }
