@@ -59,8 +59,11 @@
 }
 
 .webring-page a {
-  color: var(--gold);
   text-underline-offset: 0.14em;
+}
+
+.webring-page a:not(:where(.webring-links a, .ring-dock-links a)) {
+  color: var(--gold);
 }
 
 .webring-page :is(a, button, input) {
@@ -105,7 +108,6 @@
   align-items: baseline;
   margin-top: 32px;
   padding-block: 8px;
-  border-bottom: 1px solid var(--line);
 }
 
 .member-row {
@@ -162,7 +164,7 @@
 .ring-dock { display: none; }
 
 @media (hover: hover) {
-  .webring-page a:hover { color: #801c1c; }
+  .webring-page a:not(:where(.webring-links a, .ring-dock-links a)):hover { color: #801c1c; }
 }
 
 @media (max-width: 1023.98px) {
@@ -202,9 +204,12 @@
     min-height: 0;
     padding-bottom: var(--keyboard-inset, 0px);
     overflow-y: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
   }
+  .member-list::-webkit-scrollbar { display: none; }
   .member-row { scroll-margin-block-start: 0; }
   .member-row > * {
     display: block;
@@ -220,7 +225,7 @@
     margin: calc(10px + env(safe-area-inset-top)) 0 4px;
   }
 
-  .member-columns { flex-shrink: 0; margin-top: 0.35rem; font-size: 0.95rem; }
+  .member-columns { flex-shrink: 0; margin-top: 0.35rem; }
   .member-columns, .member-row { grid-template-columns: minmax(0, 1fr) 2.75rem minmax(0, 1fr); }
 
   .ring-dock {

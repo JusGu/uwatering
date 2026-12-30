@@ -4,9 +4,9 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
   const nodeRadius = 9;
   const ringRadius = 14;
   const ringStrokeWidth = 2;
-  const defaultNodeColor = "#8a735c";
+  const defaultNodeColor = "#B8B8B8";
   const highlightedNodeColor = "#B26500";
-  const hoverNodeColor = "#B52828";
+  const hoverNodeColor = "#294B63";
   let hasActiveQuery = false;
   let matchingNodes = [];
   let visibleNodes = new Map();
@@ -73,7 +73,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
       updateDrift();
     });
   const lines = graph.append("g").selectAll("line").data(links).join("line")
-    .attr("stroke", "#b8a892")
+    .attr("stroke", "#E5E5E5")
     .attr("stroke-width", 1.5)
     .attr("vector-effect", "non-scaling-stroke");
   const node = graph.append("g").selectAll("g").data(nodes).join("g");
@@ -106,7 +106,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     .attr("class", "font-latinMonoCondOblique")
     .attr("dx", labelX)
     .attr("dy", labelY)
-    .attr("fill", "#3d3226")
+    .attr("fill", "#4F587C")
     .attr("font-size", 16)
     .style("pointer-events", "none")
     .attr("visibility", "hidden")
