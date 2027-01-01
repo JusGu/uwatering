@@ -4,6 +4,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
   const nodeRadius = 9;
   const ringRadius = 14;
   const ringStrokeWidth = 2;
+  const minZoomScale = 0.05;
   const defaultNodeColor = "#B8B8B8";
   const highlightedNodeColor = "#B26500";
   const hoverNodeColor = "#294B63";
@@ -54,7 +55,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
       updateDrift();
     });
 
-  const zoom = d3.zoom().scaleExtent([0.08, 4])
+  const zoom = d3.zoom().scaleExtent([minZoomScale, 4])
     .on("start", event => {
       if (event.sourceEvent) {
         userZooming = true;
@@ -303,7 +304,7 @@ export function makeRingChart(d3, container, sites, reducedMotion) {
     const hasVisibleFocus = !hasActiveQuery && visibleNodes.size > 0;
     const { cx, cy, spanX, spanY } = hasVisibleFocus ? getVisibleFrame() : getFrame(hasMatches ? matchingNodes : nodes);
     const padding = hasMatches ? 100 : 50;
-    const minScale = hasMatches ? 0.35 : hasVisibleFocus ? 0.55 : 0.65;
+    const minScale = hasMatches ? 0.35 : hasVisibleFocus ? 0.55 : minZoomScale;
     const maxScale = hasMatches ? 2.2 : hasVisibleFocus ? 1.4 : 4;
     const scale = Math.max(minScale, Math.min(maxScale, width / (spanX + 2 * padding), height / (spanY + 2 * padding)));
     const transform = d3.zoomIdentity.translate(width / 2, height / 2).scale(scale)
